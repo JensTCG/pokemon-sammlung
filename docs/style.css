@@ -41,7 +41,13 @@ select { flex:none; background:var(--card); color:var(--text); border:1px solid 
 .dtop { position:sticky; top:0; display:flex; align-items:center; gap:8px; padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top)); background:var(--bg); border-bottom:1px solid var(--line); }
 .dtop button { background:none; border:0; color:var(--text); font-size:28px; line-height:1; padding:4px 10px; }
 .dtop span { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.dbody { padding:16px; max-width:480px; margin:0 auto; }
+#dpos { margin-left:auto; padding-right:6px; color:var(--muted); font-size:13px; white-space:nowrap; }
+.dbody { padding:16px; max-width:480px; margin:0 auto; touch-action:pan-y; }
+.von-rechts { animation:rein-rechts .2s ease-out; }
+.von-links { animation:rein-links .2s ease-out; }
+@keyframes rein-rechts { from { transform:translateX(40px); opacity:.3; } }
+@keyframes rein-links { from { transform:translateX(-40px); opacity:.3; } }
+@media (prefers-reduced-motion: reduce) { .von-rechts, .von-links { animation:none; } }
 .big { width:100%; max-width:360px; margin:0 auto; display:block; border-radius:12px; aspect-ratio:63/88; object-fit:cover; background:var(--line); }
 .bigph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
 .dbtn { display:block; width:100%; margin:16px 0 6px; padding:14px; border-radius:10px; border:0; font-size:17px; font-weight:700; }

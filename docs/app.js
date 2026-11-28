@@ -170,6 +170,7 @@ function render() {
 
   let zeigen = imBlatt.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
   if (SORTIER[st.sort]) zeigen = zeigen.slice().sort(SORTIER[st.sort]);
+  sichtbar = zeigen;
   main.innerHTML = zeigen.length ? '<div class="grid">' + zeigen.map(k =>
     `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
     (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
@@ -179,13 +180,26 @@ function render() {
   ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
 }
 
-function zeigeDetail(k) {
-  if (!offen) history.pushState({ detail: 1 }, '');
+// Wischen auf der Kartenseite blättert durch die Karten in der Reihenfolge der Übersicht.
+// Die Liste wird beim Öffnen festgehalten, damit „Habe ich“ im Filter „Fehlt“ nichts durcheinanderbringt.
+let sichtbar = [], blaettern = [];
+
+function zeigeDetail(k, richtung) {
+  if (!offen) { history.pushState({ detail: 1 }, ''); blaettern = sichtbar.slice(); }
   offen = k;
   $('#dtitel').textContent = k.name;
+  const pos = blaettern.indexOf(k);
+  $('#dpos').textContent = pos >= 0 && blaettern.length > 1 ? (pos + 1) + ' / ' + blaettern.length : '';
   $('#detail').classList.add('offen');
+  $('#detail').scrollTop = 0;
   document.body.style.overflow = 'hidden';
   zeichneDetail();
+  if (richtung) {
+    const b = $('#dbody');
+    b.classList.remove('von-rechts', 'von-links');
+    void b.offsetWidth; // Animation neu starten
+    b.classList.add(richtung > 0 ? 'von-rechts' : 'von-links');
+  }
   if (k.id && !info[k.id]) {
     fetch('https://api.tcgdex.net/v2/de/cards/' + encodeURIComponent(k.id))
       .then(r => r.json())
@@ -249,6 +263,20 @@ document.addEventListener('change', e => {
   if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
 });
 addEventListener('popstate', () => { if (offen) schliesseDetail(); });
+
+function blaettere(schritt) {
+  const i = blaettern.indexOf(offen) + schritt;
+  if (offen && i >= 0 && i < blaettern.length) zeigeDetail(blaettern[i], schritt);
+}
+let start = null;
+$('#detail').addEventListener('touchstart', e => { start = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+$('#detail').addEventListener('touchend', e => {
+  if (!start) return;
+  const dx = e.changedTouches[0].clientX - start.clientX, dy = e.changedTouches[0].clientY - start.clientY;
+  start = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) blaettere(dx < 0 ? 1 : -1); // nach links wischen = nächste Karte
+});
+addEventListener('keydown', e => { if (offen && e.key === 'ArrowRight') blaettere(1); if (offen && e.key === 'ArrowLeft') blaettere(-1); });
 
 async function verbinden() {
   const c = { url: $('#s-url').value.trim(), key: $('#s-key').value.trim() };
