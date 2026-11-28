@@ -77,26 +77,47 @@ const finde = w => karten.find(k => schluessel(k) === schluessel(w));
 // Änderungen senden. Ohne Content-Type, damit der Browser keine Vorabfrage schickt (die kann Apps Script nicht).
 let sendet = false;
 async function sync() {
+  zeigeSync();
   if (sendet || !warte.length || !cfg) return;
   sendet = true;
+  zeigeSync('Speichere …');
   try {
     while (warte.length) {
       const w = warte[0];
       const d = await holeJson(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, ...w }) });
-      if (!d.ok) {
-        warte.shift(); merke('warte', warte);
-        meldung('Nicht gespeichert: ' + d.error, true);
-        await laden(); render();
-        continue;
-      }
       warte.shift(); merke('warte', warte);
+      if (!d.ok) { meldung('Nicht gespeichert: ' + d.error, true); await laden(); render(); }
     }
-    if ($('#meldung').className !== 'fehler') meldung('');
+    zeigeSync();
   } catch (e) {
-    meldung('Offline – ' + warte.length + ' Änderung(en) werden später gespeichert.');
+    zeigeSync('Offline');
   } finally {
     sendet = false;
   }
+}
+
+// Gelber Hinweis, solange Änderungen noch nicht in der Tabelle sind
+function zeigeSync(zustand) {
+  const el = $('#sync');
+  el.hidden = !warte.length;
+  if (!warte.length) return;
+  const n = warte.length === 1 ? '1 Änderung wartet' : warte.length + ' Änderungen warten';
+  el.innerHTML = `<span>${zustand === 'Offline' ? 'Offline – ' + n + ' aufs Speichern' : zustand || n + ' aufs Speichern'}</span>` +
+    (zustand === 'Speichere …' ? '' : '<button id="jetzt-sync">Jetzt senden</button>');
+}
+
+// Daten im Hintergrund auffrischen, ohne die Ansicht zu stören (offline bleibt der gespeicherte Stand)
+async function auffrischen() {
+  if (!cfg || offen) return;
+  await sync();
+  try { await laden(); if (!offen && ansicht === 'liste') render(); } catch {}
+  bilderVorladen();
+}
+
+// Alle Kartenbilder einmal laden, damit der Service Worker sie für offline speichert (schon gespeicherte kommen aus dem Cache)
+function bilderVorladen() {
+  if (!navigator.onLine) return;
+  karten.forEach((k, i) => { if (k.img) setTimeout(() => { new Image().src = k.img; }, i * 50); });
 }
 
 function umschalten(k) {
@@ -220,6 +241,7 @@ document.addEventListener('click', async e => {
       ['cfg', 'karten', 'warte'].forEach(x => localStorage.removeItem(x));
       cfg = null; karten = []; ansicht = 'setup'; return render();
     case 'neuladen': return neuLaden();
+    case 'jetzt-sync': return sync();
     case 'verbinden': return verbinden();
   }
 });
@@ -258,6 +280,9 @@ function nummerieren() { karten.forEach((k, i) => { k.i = i; }); }
 nummerieren();
 
 render();
-if (cfg) laden().then(render).catch(() => {}).then(sync); // im Hintergrund aktualisieren, offline bleibt der alte Stand
-addEventListener('online', sync);
+auffrischen();
+addEventListener('online', auffrischen);
+// App aus dem Hintergrund geholt (z. B. am nächsten Tag): nachsenden und neue Preise holen
+document.addEventListener('visibilitychange', () => { if (!document.hidden) auffrischen(); });
+setInterval(() => { if (warte.length) sync(); }, 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
