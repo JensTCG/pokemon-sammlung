@@ -221,13 +221,20 @@ function zeichneDetail() {
     ['Reihe', k.sheet],
   ].filter(z => z[1]);
   $('#dbody').innerHTML =
+    `<div class="bigwrap${k.rh ? ' holo' : ''}">` +
     (k.img ? `<img class="big" src="${esc(k.img)}" alt="${esc(k.name)}">` : '<div class="big bigph">Kein Bild</div>') +
+    (k.rh ? '<span class="variante rh-gross">Reverse Holo</span>'
+      : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
+    '</div>' +
     `<button class="dbtn ${k.owned ? 'hat' : 'nicht'}" id="dumschalten">${k.owned ? '✓ Habe ich' : '+ Habe ich'}</button>` +
     `<div class="hinweis">${k.owned ? 'Antippen, um wieder als fehlend zu markieren' : 'Fehlt noch'}</div>` +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl><div class="links">' +
     (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
     `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
 }
+
+// Gibt es dieselbe Karte auch als Reverse Holo? Dann bekommt die normale Version ein „Normal“-Schild.
+const hatRhVariante = k => karten.some(x => x.rh && x.sheet === k.sheet && x.code === k.code && x.num === k.num);
 
 function schliesseDetail() {
   offen = null;

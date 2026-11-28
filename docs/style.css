@@ -49,6 +49,14 @@ select { flex:none; background:var(--card); color:var(--text); border:1px solid 
 @keyframes rein-links { from { transform:translateX(-40px); opacity:.3; } }
 @media (prefers-reduced-motion: reduce) { .von-rechts, .von-links { animation:none; } }
 .big { width:100%; max-width:360px; margin:0 auto; display:block; border-radius:12px; aspect-ratio:63/88; object-fit:cover; background:var(--line); }
+.bigwrap { position:relative; max-width:360px; margin:0 auto; border-radius:14px; }
+.bigwrap.holo { padding:5px; background:linear-gradient(135deg, #ff6ec7, #ffd86e, #6effa8, #6ec8ff, #b46eff, #ff6ec7); background-size:300% 300%; animation:holo 6s linear infinite; }
+@keyframes holo { to { background-position:300% 300%; } }
+.variante { position:absolute; top:14px; left:50%; transform:translateX(-50%); padding:6px 16px; border-radius:20px;
+            font-weight:800; font-size:16px; letter-spacing:.5px; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.5); }
+.rh-gross { color:#111; background:linear-gradient(90deg, #ff6ec7, #ffd86e, #6effa8, #6ec8ff, #b46eff); }
+.normal-gross { color:var(--text); background:rgba(20,22,27,.85); border:1px solid #5a6170; }
+@media (prefers-reduced-motion: reduce) { .bigwrap.holo { animation:none; } }
 .bigph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
 .dbtn { display:block; width:100%; margin:16px 0 6px; padding:14px; border-radius:10px; border:0; font-size:17px; font-weight:700; }
 .dbtn.hat { background:var(--ok); color:#111; }
