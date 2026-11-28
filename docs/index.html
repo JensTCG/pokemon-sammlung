@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161b">
+  <title>Pokémon-Sammlung</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+  <header>
+    <div class="kopf">
+      <h1>Pokémon-Sammlung</h1>
+      <span>
+        <button class="icon" id="neuladen" aria-label="Neu laden">⟳</button>
+        <button class="icon" id="einst" aria-label="Einstellungen">⚙︎</button>
+      </span>
+    </div>
+    <div id="oben"></div>
+  </header>
+  <p id="meldung" role="status"></p>
+  <main id="inhalt"></main>
+
+  <div id="detail" role="dialog" aria-modal="true">
+    <div class="dtop"><button id="zurueck" aria-label="Zurück">‹</button><span id="dtitel"></span></div>
+    <div class="dbody" id="dbody"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

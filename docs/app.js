@@ -1,0 +1,263 @@
+'use strict';
+// Pokémon-Sammlung – App. Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
+// beides kommt per QR-Code aus der Tabelle („Pokémon-App → Einrichten“) und wird nur auf diesem Gerät gespeichert.
+
+const $ = q => document.querySelector(q);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const deDatum = iso => iso ? iso.split('-').reverse().join('.') : '';
+const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
+const lese = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const merke = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+const SORTIER = {
+  'Alt → neu': null,
+  'Neu → alt': (a, b) => (b.date || '').localeCompare(a.date || '') || b.i - a.i,
+  'Preis hoch': (a, b) => b.price - a.price,
+  'Preis niedrig': (a, b) => a.price - b.price,
+  'Name A–Z': (a, b) => a.name.localeCompare(b.name, 'de'),
+};
+
+let cfg = lese('cfg');                 // { url, key }
+let karten = lese('karten') || [];     // letzte Antwort von doGet
+let warte = lese('warte') || [];       // Änderungen, die noch nicht in der Tabelle sind
+let st = Object.assign({ blatt: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, lese('ansicht'));
+if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
+let ansicht = cfg ? 'liste' : 'setup';
+let offen = null;
+const info = {};                       // Zusatzinfos von TCGdex je Karte
+
+function meldung(text, fehler) {
+  $('#meldung').textContent = text || '';
+  $('#meldung').className = fehler ? 'fehler' : '';
+}
+
+// ---------- QR-Code-Link: …/#url=…&key=… ----------
+const vorschlag = { url: cfg?.url || '', key: '' };
+function ausLink() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (!h.has('url')) return false;
+  vorschlag.url = h.get('url'); vorschlag.key = h.get('key') || '';
+  history.replaceState(null, '', location.pathname); // Schlüssel nicht in der Adresszeile lassen
+  ansicht = 'setup';
+  meldung('Werte aus dem QR-Code übernommen – tippe auf „Verbinden“.');
+  return true;
+}
+ausLink();
+addEventListener('hashchange', () => { if (ausLink()) render(); });
+
+// ---------- Verbindung zum Script ----------
+// Google antwortet manchmal nicht: kurzes Zeitlimit, dann neu versuchen.
+async function holeJson(url, opt = {}) {
+  let r;
+  for (let versuch = 1; !r; versuch++) {
+    try {
+      r = await fetch(url, { ...opt, signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+      if (e.name !== 'TimeoutError') throw new Error('Keine Verbindung');
+      if (versuch === 3) throw new Error('Keine Antwort von Google (Zeitlimit)');
+    }
+  }
+  try { return await r.json(); } catch { throw new Error('Diese Script-Adresse liefert keine Daten – bitte Adresse prüfen'); }
+}
+
+async function laden(c = cfg) {
+  const d = await holeJson(c.url + '?key=' + encodeURIComponent(c.key));
+  if (!d.ok) throw new Error(d.error);
+  karten = d.cards;
+  nummerieren();
+  // noch nicht gesendete Änderungen wieder drüberlegen, sonst springen sie kurz zurück
+  warte.forEach(w => { const k = finde(w); if (k) k.owned = w.owned; });
+  merke('karten', karten);
+}
+
+const schluessel = k => k.sheet + '|' + k.row;
+const finde = w => karten.find(k => schluessel(k) === schluessel(w));
+
+// Änderungen senden. Ohne Content-Type, damit der Browser keine Vorabfrage schickt (die kann Apps Script nicht).
+let sendet = false;
+async function sync() {
+  if (sendet || !warte.length || !cfg) return;
+  sendet = true;
+  try {
+    while (warte.length) {
+      const w = warte[0];
+      const d = await holeJson(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, ...w }) });
+      if (!d.ok) {
+        warte.shift(); merke('warte', warte);
+        meldung('Nicht gespeichert: ' + d.error, true);
+        await laden(); render();
+        continue;
+      }
+      warte.shift(); merke('warte', warte);
+    }
+    if ($('#meldung').className !== 'fehler') meldung('');
+  } catch (e) {
+    meldung('Offline – ' + warte.length + ' Änderung(en) werden später gespeichert.');
+  } finally {
+    sendet = false;
+  }
+}
+
+function umschalten(k) {
+  k.owned = !k.owned;
+  merke('karten', karten);
+  warte = warte.filter(w => schluessel(w) !== schluessel(k)); // nur der letzte Stand zählt
+  warte.push({ sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh } });
+  merke('warte', warte);
+  render();
+  if (offen === k) zeichneDetail();
+  sync();
+}
+
+// ---------- Anzeige ----------
+function chips(liste, feld) {
+  return '<div class="row">' + liste.map(x =>
+    `<button class="chip${x === st[feld] ? ' on' : ''}" data-feld="${feld}" data-wert="${esc(x)}">${esc(x)}</button>`).join('');
+}
+
+function render() {
+  const oben = $('#oben'), main = $('#inhalt');
+  if (ansicht === 'setup' || ansicht === 'einst') {
+    oben.innerHTML = '';
+    main.innerHTML = ansicht === 'setup' ? `<div class="setup">
+      <h2>Mit deiner Tabelle verbinden</h2>
+      <p class="klein">Öffne die Tabelle „Pokemon Sammlung“, Menü „Pokémon-App → Einrichten“ und scanne den QR-Code. Oder kopiere beide Werte hierher.</p>
+      <label>Script-Adresse<textarea id="s-url" rows="3" autocomplete="off">${esc(vorschlag.url)}</textarea></label>
+      <label>Schlüssel<input id="s-key" value="${esc(vorschlag.key)}" autocomplete="off"></label>
+      <button class="haupt" id="verbinden">Verbinden</button>
+      ${cfg ? '<button class="zweit" id="abbrechen">Abbrechen</button>' : ''}</div>`
+      : `<div class="setup"><h2>Einstellungen</h2>
+      <p class="klein">Verbunden mit deiner Tabelle. ${karten.length} Karten geladen.</p>
+      <button class="zweit" id="neu-verbinden">Neu verbinden (QR-Code)</button>
+      <button class="zweit" id="trennen">Verbindung von diesem Handy löschen</button>
+      <button class="haupt" id="abbrechen">Fertig</button></div>`;
+    return;
+  }
+
+  const blaetter = ['Alle', ...new Set(karten.map(k => k.sheet))];
+  if (!blaetter.includes(st.blatt)) st.blatt = 'Alle';
+  const imBlatt = karten.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
+  const hab = imBlatt.filter(k => k.owned);
+  const summe = a => a.reduce((s, k) => s + k.price, 0);
+  oben.innerHTML =
+    `<div class="stats"><b>${hab.length}</b> von ${imBlatt.length} Karten · <b>${eur(summe(hab))}</b> von ${eur(summe(imBlatt))}</div>` +
+    `<div class="bar"><i style="width:${imBlatt.length ? hab.length / imBlatt.length * 100 : 0}%"></i></div>` +
+    chips(blaetter, 'blatt') + '</div>' +
+    chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') +
+    `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+
+  let zeigen = imBlatt.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
+  if (SORTIER[st.sort]) zeigen = zeigen.slice().sort(SORTIER[st.sort]);
+  main.innerHTML = zeigen.length ? '<div class="grid">' + zeigen.map(k =>
+    `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
+    (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
+    (k.rh ? '<span class="rh">RH</span>' : '') +
+    `<button class="own" data-own="${k.i}" aria-label="${k.owned ? 'Als fehlend markieren' : 'Habe ich'}">${k.owned ? '✓' : '+'}</button></div>` +
+    `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${k.price ? eur(k.price) : ''}</span></div></div>`
+  ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
+}
+
+function zeigeDetail(k) {
+  if (!offen) history.pushState({ detail: 1 }, '');
+  offen = k;
+  $('#dtitel').textContent = k.name;
+  $('#detail').classList.add('offen');
+  document.body.style.overflow = 'hidden';
+  zeichneDetail();
+  if (k.id && !info[k.id]) {
+    fetch('https://api.tcgdex.net/v2/de/cards/' + encodeURIComponent(k.id))
+      .then(r => r.json())
+      .then(c => { info[k.id] = { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator }; if (offen === k) zeichneDetail(); })
+      .catch(() => {});
+  }
+}
+
+function zeichneDetail() {
+  const k = offen, i = info[k.id] || {};
+  const zeilen = [
+    ['Set', [i.set, k.code].filter(Boolean).join(' · ')],
+    ['Nummer', k.num],
+    ['Erschienen', deDatum(k.date)],
+    ['Reverse Holo', k.rh ? 'Ja' : 'Nein'],
+    ['Seltenheit', i.rarity],
+    ['Illustration', i.illustrator],
+    ['Preis (Trend)', k.price ? eur(k.price) : ''],
+    ['Reihe', k.sheet],
+  ].filter(z => z[1]);
+  $('#dbody').innerHTML =
+    (k.img ? `<img class="big" src="${esc(k.img)}" alt="${esc(k.name)}">` : '<div class="big bigph">Kein Bild</div>') +
+    `<button class="dbtn ${k.owned ? 'hat' : 'nicht'}" id="dumschalten">${k.owned ? '✓ Habe ich' : '+ Habe ich'}</button>` +
+    `<div class="hinweis">${k.owned ? 'Antippen, um wieder als fehlend zu markieren' : 'Fehlt noch'}</div>` +
+    '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl><div class="links">' +
+    (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
+    `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
+}
+
+function schliesseDetail() {
+  offen = null;
+  $('#detail').classList.remove('offen');
+  document.body.style.overflow = '';
+}
+
+// ---------- Bedienung ----------
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button, .c');
+  if (!t) return;
+  const k = i => karten.find(x => x.i === +i);
+  if (t.dataset.own !== undefined) return umschalten(k(t.dataset.own));
+  if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
+  if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
+  switch (t.id) {
+    case 'dumschalten': return umschalten(offen);
+    case 'zurueck': return history.back();
+    case 'einst': if (cfg) { ansicht = 'einst'; render(); } return;
+    case 'abbrechen': ansicht = 'liste'; meldung(''); return render();
+    case 'neu-verbinden': vorschlag.url = cfg.url; vorschlag.key = ''; ansicht = 'setup'; return render();
+    case 'trennen':
+      if (warte.length) return alert('Erst warten, bis alle Änderungen gespeichert sind.');
+      if (!confirm('Verbindung wirklich von diesem Handy löschen?')) return;
+      ['cfg', 'karten', 'warte'].forEach(x => localStorage.removeItem(x));
+      cfg = null; karten = []; ansicht = 'setup'; return render();
+    case 'neuladen': return neuLaden();
+    case 'verbinden': return verbinden();
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
+});
+addEventListener('popstate', () => { if (offen) schliesseDetail(); });
+
+async function verbinden() {
+  const c = { url: $('#s-url').value.trim(), key: $('#s-key').value.trim() };
+  vorschlag.url = c.url; vorschlag.key = c.key;
+  if (!URL_MUSTER.test(c.url)) return meldung('Die Script-Adresse muss mit https://script.google.com/macros/s/ beginnen und auf /exec enden.', true);
+  if (!c.key) return meldung('Bitte den Schlüssel einfügen.', true);
+  meldung('Verbinde … (kann bis zu 1 Minute dauern)');
+  $('#verbinden').disabled = true;
+  try {
+    await laden(c);
+    cfg = c; merke('cfg', c);
+    ansicht = 'liste';
+    meldung(`Verbunden ✓ ${karten.length} Karten geladen.`);
+  } catch (e) {
+    meldung('Verbindung fehlgeschlagen: ' + e.message, true);
+  }
+  render();
+}
+
+async function neuLaden() {
+  if (!cfg) return;
+  meldung('Lade …');
+  try { await sync(); await laden(); meldung('Aktualisiert ✓'); } catch (e) { meldung('Fehler: ' + e.message, true); }
+  render();
+}
+
+// Laufende Nummer für Sortierung „Neu → alt“ und zum Wiederfinden beim Antippen
+function nummerieren() { karten.forEach((k, i) => { k.i = i; }); }
+nummerieren();
+
+render();
+if (cfg) laden().then(render).catch(() => {}).then(sync); // im Hintergrund aktualisieren, offline bleibt der alte Stand
+addEventListener('online', sync);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

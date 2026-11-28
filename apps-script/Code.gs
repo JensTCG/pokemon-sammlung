@@ -1,0 +1,234 @@
+// Pokémon-Sammlung: Preise von TCGdex (Cardmarket-Trend in EUR) + private Web-App.
+// Spalten je Blatt: A In Besitz | B Releasedatum | C Name | D Set Code | E Kartennummer
+//                   F Reverse Holo | G Aktueller Preis | H Link | I TCGdex-ID | J Bild
+
+const SHEETS = ['Einzelkarten', 'Jens', 'Morpeko', 'Famieps', 'Zwieps'];
+const API = 'https://api.tcgdex.net/v2/de/cards/';
+
+// ---------- Preise ----------
+
+function updatePrices() {
+  const ss = SpreadsheetApp.getActive();
+  SHEETS.forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return;
+    const rows = sh.getRange(2, 1, n, 10).getValues();
+    const ids = [...new Set(rows.map(r => String(r[8]).trim()).filter(Boolean))];
+    const cards = fetchCards(ids);
+    const prices = rows.map(r => {
+      const c = cards[String(r[8]).trim()];
+      const pm = c && c.pricing && c.pricing.cardmarket;
+      const p = pm ? pickPrice(pm, r[5]) : null;
+      return [p == null ? r[6] : p]; // kein neuer Preis -> alten behalten
+    });
+    sh.getRange(2, 7, n, 1).setValues(prices);
+    // leere Bild-Zellen mit dem TCGdex-Bild füllen, eigene Links bleiben unangetastet
+    const imgs = rows.map(r => {
+      const c = cards[String(r[8]).trim()];
+      return [!r[9] && c && c.image ? c.image + '/high.webp' : r[9]];
+    });
+    sh.getRange(2, 10, n, 1).setValues(imgs);
+  });
+  try { linkDriveImages(); } catch (e) { Logger.log('Drive-Bilder übersprungen: ' + e.message); }
+}
+
+// Reverse Holo = Ja -> Cardmarket-Trend der Holo-/Reverse-Variante, sonst normaler Trend.
+function pickPrice(pm, rh) {
+  const v = rh === 'Ja' ? pm['trend-holo'] : pm.trend;
+  return typeof v === 'number' && v > 0 ? v : null;
+}
+
+// TCGdex drosselt bei zu vielen parallelen Abrufen, darum Päckchen à 8 mit Pause.
+function fetchCards(ids) {
+  const out = {};
+  for (let i = 0; i < ids.length; i += 8) {
+    const chunk = ids.slice(i, i + 8);
+    const res = UrlFetchApp.fetchAll(chunk.map(id => ({ url: API + encodeURIComponent(id), muteHttpExceptions: true })));
+    res.forEach((r, j) => {
+      if (r.getResponseCode() === 200) out[chunk[j]] = JSON.parse(r.getContentText());
+    });
+    Utilities.sleep(1500);
+  }
+  return out;
+}
+
+// Einmal ausführen: Preise jede Nacht automatisch aktualisieren.
+function installDailyTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'updatePrices').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('updatePrices').timeBased().everyDays(1).atHour(5).create();
+}
+
+// ---------- Schnittstelle für die Handy-App (GitHub Pages) ----------
+// Gleiches Muster wie Podboard: Web-App „Jeder“, geschützt durch einen geheimen Schlüssel,
+// den nur der QR-Code aus „Pokémon-App → Einrichten“ kennt.
+
+const APP_URL = 'https://jenstcg.github.io/pokemon-sammlung/';
+const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Pokémon-App')
+    .addItem('Einrichten / Verbindung anzeigen', 'einrichten')
+    .addItem('Preise jetzt aktualisieren', 'updatePrices')
+    .addItem('Eigene Bilder aus Drive übernehmen', 'linkDriveImages')
+    .addToUi();
+}
+
+function eigenschaften_() {
+  const p = PropertiesService.getScriptProperties();
+  if (!p.getProperty('KEY')) p.setProperty('KEY', Utilities.getUuid().replace(/-/g, ''));
+  return p;
+}
+
+function speichereUrl(url) {
+  url = String(url || '').trim();
+  if (!URL_MUSTER.test(url)) throw new Error('Die Adresse muss mit https://script.google.com/macros/s/ beginnen und auf /exec enden.');
+  eigenschaften_().setProperty('URL', url);
+}
+
+function einrichten() {
+  const p = eigenschaften_();
+  const auto = ScriptApp.getService().getUrl();
+  if (!p.getProperty('URL') && URL_MUSTER.test(auto || '')) p.setProperty('URL', auto);
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'updatePrices')) installDailyTrigger();
+  const d = JSON.stringify({ url: p.getProperty('URL') || '', key: p.getProperty('KEY'), app: APP_URL }).replace(/</g, '\\u003c');
+  const box = 'style="width:100%;font:13px monospace;box-sizing:border-box"';
+  // Der QR-Code öffnet die App mit Adresse + Schlüssel im #-Teil; der wird nie an einen Server geschickt.
+  // Adresse unkodiert + Fehlerkorrektur L: sonst ist der Text zu lang für qrcodejs.
+  const html = '<div style="font:14px sans-serif">' +
+    '<div id="mit" hidden><p><b>Mit dem Handy scannen</b> (Kamera-App):</p><div id="qr" style="display:flex;justify-content:center"></div>' +
+    '<p><b>Oder von Hand:</b> App öffnen (' + APP_URL + ') und diese beiden Werte einfügen.</p>' +
+    '<p>Script-Adresse</p><textarea id="u" readonly rows="3" ' + box + ' onclick="this.select()"></textarea>' +
+    '<p>Schlüssel (geheim halten)</p><textarea id="k" readonly rows="2" ' + box + ' onclick="this.select()"></textarea>' +
+    '<p><a href="#" id="aendern">Script-Adresse ändern</a></p></div>' +
+    '<div id="ohne" hidden><p><b>Füge hier die Web-App-URL ein.</b> Du findest sie in <i>Erweiterungen → Apps Script → Bereitstellen → Bereitstellungen verwalten</i> (endet auf /exec).</p>' +
+    '<input id="neu" ' + box + ' placeholder="https://script.google.com/macros/s/…/exec"><p><button id="speichern">Speichern</button></p><p id="fehler" style="color:#c00"></p></div>' +
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script>' +
+    'const D=' + d + ';const $=i=>document.getElementById(i);' +
+    'function zeige(){$("mit").hidden=!D.url;$("ohne").hidden=!!D.url;if(!D.url)return;$("qr").innerHTML="";' +
+    'new QRCode($("qr"),{text:D.app+"#url="+D.url+"&key="+D.key,width:260,height:260,correctLevel:QRCode.CorrectLevel.L});$("u").value=D.url;$("k").value=D.key;}' +
+    '$("speichern").onclick=()=>{const v=$("neu").value.trim();$("fehler").textContent="Speichere …";' +
+    'google.script.run.withSuccessHandler(()=>{D.url=v;$("fehler").textContent="";zeige();}).withFailureHandler(e=>{$("fehler").textContent=e.message;}).speichereUrl(v);};' +
+    '$("aendern").onclick=e=>{e.preventDefault();$("neu").value=D.url;D.url="";zeige();};zeige();</script></div>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(480).setHeight(660), 'Pokémon-App – Verbindung');
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  if (!e || !e.parameter || e.parameter.key !== eigenschaften_().getProperty('KEY')) return json_({ ok: false, error: 'Falscher Schlüssel' });
+  const eigeneUrl = ScriptApp.getService().getUrl();
+  if (/\/exec$/.test(eigeneUrl || '')) eigenschaften_().setProperty('URL', eigeneUrl);
+  return json_({ ok: true, cards: getCards() });
+}
+
+// Body: {key, sheet, row, owned, check: {code, num, rh}}. check schützt davor, dass nach Sortieren
+// der Tabelle die falsche Zeile abgehakt wird.
+function doPost(e) {
+  let d;
+  try { d = JSON.parse(e.postData.contents); } catch (_) { return json_({ ok: false, error: 'Ungültige Daten' }); }
+  if (!d || d.key !== eigenschaften_().getProperty('KEY')) return json_({ ok: false, error: 'Falscher Schlüssel' });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (SHEETS.indexOf(d.sheet) < 0 || !Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });
+    const sh = SpreadsheetApp.getActive().getSheetByName(d.sheet);
+    const r = sh.getRange(d.row, 1, 1, 6).getValues()[0];
+    const c = d.check || {};
+    if (String(r[3]) !== String(c.code) || String(r[4]) !== String(c.num) || (r[5] === 'Ja') !== !!c.rh) {
+      return json_({ ok: false, error: 'Tabelle wurde geändert, bitte App neu laden' });
+    }
+    setOwned(d.sheet, d.row, !!d.owned);
+    return json_({ ok: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getCards() {
+  const ss = SpreadsheetApp.getActive();
+  const cards = [];
+  SHEETS.forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return;
+    sh.getRange(2, 1, n, 10).getValues().forEach((r, i) => {
+      if (!r[2]) return;
+      cards.push({
+        sheet: name, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
+        date: r[1] instanceof Date ? Utilities.formatDate(r[1], Session.getScriptTimeZone(), 'yyyy-MM-dd') : '',
+        id: String(r[8]).trim(),
+        num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
+        link: r[7], img: driveImg(String(r[9]).trim()),
+      });
+    });
+  });
+  return cards;
+}
+
+function setOwned(sheet, row, owned) {
+  if (SHEETS.indexOf(sheet) < 0 || !Number.isInteger(row) || row < 2) throw new Error('Ungültige Zeile');
+  SpreadsheetApp.getActive().getSheetByName(sheet).getRange(row, 1).setValue(owned ? 'Ja' : '');
+}
+
+// ---------- Eigene Bilder aus Drive ----------
+// Bild in den Unterordner mit dem Blattnamen legen, Dateiname "<Set Code> <Nummer>", z. B. "SWSH 287.jpg",
+// "SHF SV44.png", "G1.jpg"; Reverse Holo optional "PAF 74 RH.jpg". Das Foto landet dann in Spalte J.
+function linkDriveImages() {
+  const ss = SpreadsheetApp.getActive();
+  const root = DriveApp.getFileById(ss.getId()).getParents().next(); // Ordner, in dem die Tabelle liegt
+  SHEETS.forEach(name => {
+    const folders = root.getFoldersByName(name);
+    if (!folders.hasNext()) return;
+    const files = {};
+    const it = folders.next().getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      const m = f.getMimeType().indexOf('image/') === 0 && matchFile(f.getName());
+      if (m) files[imgKey(m.code, m.num, m.rh)] = 'https://drive.google.com/file/d/' + f.getId() + '/view';
+    }
+    if (!Object.keys(files).length) return;
+    const sh = ss.getSheetByName(name);
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return;
+    const rows = sh.getRange(2, 1, n, 10).getValues();
+    // eigenes Foto gewinnt; Reverse-Zeile nimmt das normale Foto, wenn es kein eigenes RH-Foto gibt
+    const out = rows.map(r => [files[imgKey(r[3], r[4], r[5] === 'Ja')] || files[imgKey(r[3], r[4], false)] || r[9]]);
+    sh.getRange(2, 10, n, 1).setValues(out);
+  });
+}
+
+function matchFile(fileName) {
+  const m = String(fileName).replace(/\.[^.]+$/, '').match(/^\s*([A-Za-z0-9]+)(?:\s+([A-Za-z]*\d+))?(\s+RH)?\s*$/i);
+  return m ? { code: m[1].toUpperCase(), num: m[2] || '', rh: !!m[3] } : null;
+}
+
+function imgKey(code, num, rh) {
+  return String(code).trim().toUpperCase() + '|' + String(num).trim().toUpperCase().replace(/^0+(?=\d)/, '') + '|' + (rh ? 1 : 0);
+}
+
+// Eigene Fotos: Drive-Link in Spalte J einfügen, er wird zur Vorschau-Adresse umgebaut.
+function driveImg(url) {
+  const m = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*id=)([\w-]+)/);
+  return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600' : url;
+}
+
+// Kurzer Selbsttest: im Editor ausführen, muss ohne Fehler durchlaufen.
+function selfTest() {
+  const pm = { trend: 0.1, 'trend-holo': 0.24 };
+  if (pickPrice(pm, 'Ja') !== 0.24) throw new Error('Reverse-Preis falsch');
+  if (pickPrice(pm, 'Nein') !== 0.1 || pickPrice(pm, '') !== 0.1) throw new Error('Normalpreis falsch');
+  if (pickPrice({ trend: 0 }, '') !== null) throw new Error('0 € muss ignoriert werden');
+  if (driveImg('https://drive.google.com/file/d/AbC_1-2/view?usp=sharing') !== 'https://drive.google.com/thumbnail?id=AbC_1-2&sz=w600') throw new Error('Drive-Link falsch');
+  if (driveImg('https://assets.tcgdex.net/x.webp') !== 'https://assets.tcgdex.net/x.webp') throw new Error('Bild-URL verändert');
+  const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg + ': ' + JSON.stringify(a)); };
+  eq(matchFile('SWSH 287.jpg'), { code: 'SWSH', num: '287', rh: false }, 'Dateiname SWSH');
+  eq(matchFile('shf SV44.png'), { code: 'SHF', num: 'SV44', rh: false }, 'Dateiname SV44');
+  eq(matchFile('PAF 074 RH.jpeg'), { code: 'PAF', num: '074', rh: true }, 'Dateiname RH');
+  eq(matchFile('G1.jpg'), { code: 'G1', num: '', rh: false }, 'Dateiname ohne Nummer');
+  eq(matchFile('IMG_2024 Kopie.jpg'), null, 'fremde Datei');
+  eq(imgKey('PAF', 74, false), imgKey('PAF', '074', false), 'führende Null');
+  Logger.log('Selbsttest ok');
+}
