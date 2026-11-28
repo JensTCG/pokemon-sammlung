@@ -87,9 +87,9 @@ function speichereUrl(url) {
 }
 
 function einrichten() {
+  // Keine automatische Adresse hier: im Tabellen-Menü liefert Google eine falsche /exec-Adresse.
+  // Die richtige merkt sich doGet beim ersten Aufruf der App, sonst wird sie unten im Dialog eingefügt.
   const p = eigenschaften_();
-  const auto = ScriptApp.getService().getUrl();
-  if (!p.getProperty('URL') && URL_MUSTER.test(auto || '')) p.setProperty('URL', auto);
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'updatePrices')) installDailyTrigger();
   const d = JSON.stringify({ url: p.getProperty('URL') || '', key: p.getProperty('KEY'), app: APP_URL }).replace(/</g, '\\u003c');
   const box = 'style="width:100%;font:13px monospace;box-sizing:border-box"';
