@@ -7,12 +7,12 @@ header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 1
 .kopf { display:flex; justify-content:space-between; align-items:center; }
 h1 { margin:0; font-size:20px; }
 button.icon { background:none; border:0; color:var(--text); font-size:22px; padding:4px 8px; }
-.stats { color:var(--muted); font-size:14px; margin-top:4px; }
-.stats b { color:var(--text); }
-.bar { height:6px; background:var(--line); border-radius:3px; margin:6px 0 10px; overflow:hidden; }
+.stats { color:var(--muted); font-size:15px; margin-top:6px; }
+.stats b { color:var(--text); font-size:22px; font-weight:700; }
+.bar { height:6px; background:var(--line); border-radius:3px; margin:8px 0 12px; overflow:hidden; }
 .bar i { display:block; height:100%; background:var(--accent); transition:width .3s; }
-.row { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; align-items:center; }
-.row + .row { margin-top:6px; }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.row + .row { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 button.chip { flex:none; border:1px solid #3a404c; background:transparent; color:var(--text); border-radius:16px; padding:6px 12px; font-size:14px; }
 button.chip.on { background:var(--accent); color:#111; border-color:var(--accent); }
 select { flex:none; background:var(--card); color:var(--text); border:1px solid #3a404c; border-radius:16px; padding:6px 10px; font:inherit; font-size:14px; }

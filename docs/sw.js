@@ -1,6 +1,6 @@
 // Service Worker: App-Dateien offline verfügbar machen.
 // Erst Netz (damit Updates sofort ankommen), nach 4 s oder offline aus dem Cache.
-const CACHE = 'sammlung-v1';
+const CACHE = 'sammlung-v2';
 const DATEIEN = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
