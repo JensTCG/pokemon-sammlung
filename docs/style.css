@@ -85,3 +85,6 @@ dd { margin:0; }
 .setup .row { margin-bottom:12px; }
 .setup .row .chip { flex:1; font-size:19px; padding:10px 8px; }
 .setup .haupt, .setup .zweit { font-size:20px; padding:14px 16px; }
+/* Startseite: Filter-Knöpfe füllen jede Zeile ganz aus, Schrift etwas größer. */
+header .row > * { flex:1 1 auto; text-align:center; font-size:16px; padding:7px 9px; }
+header .row select { font-size:15px; padding:7px 6px; }
