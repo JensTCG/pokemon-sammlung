@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien und Kartenbilder offline verfügbar machen.
 // App-Dateien: erst Netz (damit Updates sofort ankommen), nach 4 s oder offline aus dem Cache.
 // Kartenbilder: einmal geladen, dann aus dem Cache (ändern sich nie).
-const CACHE = 'sammlung-v14';
+const CACHE = 'sammlung-v15';
 const BILDER = 'sammlung-bilder'; // bleibt über App-Versionen hinweg erhalten
 const DATEIEN = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png', 'schrift/ArchitectsDaughter-Regular.ttf'];
 const BILD_HOSTS = ['assets.tcgdex.net', 'drive.google.com', 'lh3.googleusercontent.com'];
