@@ -4,7 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F7F5EF">
-  <script>try { const d = JSON.parse(localStorage.getItem('design')); if (d) document.documentElement.dataset.theme = d; } catch {}</script>
+  <script>try {
+    // Podboard liegt auf derselben Adresse (jenstcg.github.io) und teilt den Speicher: deshalb „sammlung.“ vor jedem Namen.
+    // Einmalig alte Werte übernehmen; „cfg“ nur, wenn Karten da sind – sonst gehört es Podboard.
+    const L = localStorage, P = 'sammlung.';
+    if (L.getItem(P + 'umgezogen') === null) {
+      const mitKarten = L.getItem('karten') !== null;
+      ['karten', 'warte', 'ansicht', 'design'].concat(mitKarten ? ['cfg'] : []).forEach(k => { const v = L.getItem(k); if (v !== null) L.setItem(P + k, v); });
+      L.setItem(P + 'umgezogen', '1');
+    }
+    const d = JSON.parse(L.getItem(P + 'design')); if (d) document.documentElement.dataset.theme = d;
+  } catch {}</script>
   <title>Pokémon-Sammlung</title>
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">

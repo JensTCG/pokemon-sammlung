@@ -7,8 +7,9 @@ const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const deDatum = iso => iso ? iso.split('-').reverse().join('.') : '';
 const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
-const lese = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const merke = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+// „sammlung.“ davor: Podboard auf derselben Adresse nutzt teils dieselben Namen (z. B. cfg). Umzug alter Werte: index.html.
+const lese = k => { try { return JSON.parse(localStorage.getItem('sammlung.' + k)); } catch { return null; } };
+const merke = (k, v) => { try { localStorage.setItem('sammlung.' + k, JSON.stringify(v)); } catch {} };
 
 const SORTIER = {
   'Alt → neu': null,
@@ -268,7 +269,7 @@ document.addEventListener('click', async e => {
     case 'trennen':
       if (warte.length) return alert('Erst warten, bis alle Änderungen gespeichert sind.');
       if (!confirm('Verbindung wirklich von diesem Handy löschen?')) return;
-      ['cfg', 'karten', 'warte'].forEach(x => localStorage.removeItem(x));
+      ['cfg', 'karten', 'warte'].forEach(x => localStorage.removeItem('sammlung.' + x));
       cfg = null; karten = []; ansicht = 'setup'; return render();
     case 'neuladen': return neuLaden();
     case 'jetzt-sync': return sync();
