@@ -11,12 +11,15 @@ const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-
 const lese = k => { try { return JSON.parse(localStorage.getItem('sammlung.' + k)); } catch { return null; } };
 const merke = (k, v) => { try { localStorage.setItem('sammlung.' + k, JSON.stringify(v)); } catch {} };
 
+// Bei Gleichstand: nach Datum, dann Reihenfolge der Tabelle. Karten ohne Datum/Preis stehen immer hinten.
+const nachDatum = (a, b) => (!a.date - !b.date) || (a.date || '').localeCompare(b.date || '') || a.i - b.i;
+const ohnePreis = (a, b) => !a.price - !b.price;
 const SORTIER = {
-  'Alt → neu': null,
-  'Neu → alt': (a, b) => (b.date || '').localeCompare(a.date || '') || b.i - a.i,
-  'Preis hoch': (a, b) => b.price - a.price,
-  'Preis niedrig': (a, b) => a.price - b.price,
-  'Name A–Z': (a, b) => a.name.localeCompare(b.name, 'de'),
+  'Alt → neu': nachDatum,
+  'Neu → alt': (a, b) => (!a.date - !b.date) || (b.date || '').localeCompare(a.date || '') || a.i - b.i,
+  'Preis hoch': (a, b) => ohnePreis(a, b) || b.price - a.price || nachDatum(a, b),
+  'Preis niedrig': (a, b) => ohnePreis(a, b) || a.price - b.price || nachDatum(a, b),
+  'Name A–Z': (a, b) => a.name.localeCompare(b.name, 'de') || nachDatum(a, b),
 };
 
 let cfg = lese('cfg');                 // { url, key }
@@ -176,7 +179,7 @@ function render() {
     `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
 
   let zeigen = imBlatt.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
-  if (SORTIER[st.sort]) zeigen = zeigen.slice().sort(SORTIER[st.sort]);
+  zeigen = zeigen.slice().sort(SORTIER[st.sort]);
   sichtbar = zeigen;
   main.innerHTML = zeigen.length ? '<div class="grid">' + zeigen.map(k =>
     `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
@@ -393,7 +396,7 @@ async function neuLaden() {
   render();
 }
 
-// Laufende Nummer für Sortierung „Neu → alt“ und zum Wiederfinden beim Antippen
+// Laufende Nummer für Sortierung bei Gleichstand und zum Wiederfinden beim Antippen
 function nummerieren() { karten.forEach((k, i) => { k.i = i; }); }
 nummerieren();
 
