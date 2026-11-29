@@ -150,6 +150,9 @@ function render() {
       ${cfg ? '<button class="zweit" id="abbrechen">Abbrechen</button>' : ''}</div>`
       : `<div class="setup"><h2>Einstellungen</h2>
       <p class="klein">Verbunden mit deiner Tabelle. ${karten.length} Karten geladen.</p>
+      <p class="klein">Aussehen</p>
+      <div class="row">${[['system', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([w, n]) =>
+        `<button class="chip${(lese('design') || 'system') === w ? ' on' : ''}" data-design="${w}">${n}</button>`).join('')}</div>
       <button class="zweit" id="neu-verbinden">Neu verbinden (QR-Code)</button>
       <button class="zweit" id="trennen">Verbindung von diesem Handy löschen</button>
       <button class="haupt" id="abbrechen">Fertig</button></div>`;
@@ -248,6 +251,11 @@ document.addEventListener('click', async e => {
   if (!t) return;
   const k = i => karten.find(x => x.i === +i);
   if (t.dataset.own !== undefined) return umschalten(k(t.dataset.own));
+  if (t.dataset.design) {
+    merke('design', t.dataset.design);
+    if (t.dataset.design === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t.dataset.design;
+    return render();
+  }
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {

@@ -1,6 +1,9 @@
 /* Fineliner-Stil wie in den Reels und Podboard: Papier, schwarze Tinte, Rot als Korrekturstift. Bunt nur das Reverse-Holo. */
 @font-face { font-family:'Fineliner'; src:url('schrift/ArchitectsDaughter-Regular.ttf') format('truetype'); font-display:swap; }
-:root { color-scheme:light; --bg:#F7F5EF; --card:#FCFBF7; --line:#141414; --text:#141414; --muted:#5c5a55; --accent:#D7372B; --err:#D7372B; --krakel:14px 10px 16px 9px / 10px 15px 9px 14px; }
+:root { color-scheme:light; --bg:#F7F5EF; --card:#FCFBF7; --line:#141414; --text:#141414; --muted:#5c5a55; --accent:#D7372B; --err:#D7372B; --ph:#e9e6dd; --krakel:14px 10px 16px 9px / 10px 15px 9px 14px; }
+/* Dunkel: gleicher Stil, helle Tinte auf dunklem Papier. Gilt bei „Dunkel“ oder bei „System“, wenn das Handy dunkel ist. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { color-scheme:dark; --bg:#161514; --card:#201f1d; --line:#EDEAE2; --text:#EDEAE2; --muted:#a39f96; --accent:#E5483B; --err:#E5483B; --ph:#2c2b28; } }
+:root[data-theme=dark] { color-scheme:dark; --bg:#161514; --card:#201f1d; --line:#EDEAE2; --text:#EDEAE2; --muted:#a39f96; --accent:#E5483B; --err:#E5483B; --ph:#2c2b28; }
 * { box-sizing:border-box; }
 html, body { background:var(--bg); }
 body { margin:0; color:var(--text); font:16px/1.4 'Fineliner', 'Comic Sans MS', cursive; }
@@ -29,7 +32,7 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:10px; padding:12px 16px 40px; }
 .c { background:var(--card); border:2px solid var(--line); border-radius:var(--krakel); padding:6px; cursor:pointer; }
 .pic { position:relative; }
-.pic img, .pic .ph { width:100%; aspect-ratio:63/88; border-radius:5px; display:block; object-fit:cover; background:#e9e6dd; }
+.pic img, .pic .ph { width:100%; aspect-ratio:63/88; border-radius:5px; display:block; object-fit:cover; background:var(--ph); }
 .pic .ph { display:flex; align-items:center; justify-content:center; text-align:center; padding:6px; color:var(--muted); font-size:13px; }
 .c.fehlt { border-style:dashed; border-color:var(--muted); }
 .c.fehlt .pic img, .c.fehlt .pic .ph { filter:grayscale(1); opacity:.45; }
@@ -52,7 +55,7 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 @keyframes rein-rechts { from { transform:translateX(40px); opacity:.3; } }
 @keyframes rein-links { from { transform:translateX(-40px); opacity:.3; } }
 @media (prefers-reduced-motion: reduce) { .von-rechts, .von-links { animation:none; } }
-.big { width:100%; max-width:360px; margin:0 auto; display:block; border-radius:12px; aspect-ratio:63/88; object-fit:cover; background:#e9e6dd; }
+.big { width:100%; max-width:360px; margin:0 auto; display:block; border-radius:12px; aspect-ratio:63/88; object-fit:cover; background:var(--ph); }
 .bigwrap { position:relative; max-width:360px; margin:0 auto; border-radius:14px; }
 .bigwrap.holo { padding:5px; background:linear-gradient(135deg, #ff6ec7, #ffd86e, #6effa8, #6ec8ff, #b46eff, #ff6ec7); background-size:300% 300%; animation:holo 6s linear infinite; }
 @keyframes holo { to { background-position:300% 300%; } }
