@@ -9,6 +9,7 @@ const API = 'https://api.tcgdex.net/v2/de/cards/';
 
 function updatePrices() {
   const ss = SpreadsheetApp.getActive();
+  const heute = {}; // "<TCGdex-ID>|<RH 0/1>" -> Preis, für den Preisverlauf
   SHEETS.forEach(name => {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
@@ -20,6 +21,7 @@ function updatePrices() {
       const c = cards[String(r[8]).trim()];
       const pm = c && c.pricing && c.pricing.cardmarket;
       const p = pm ? pickPrice(pm, r[5]) : null;
+      if (p != null) heute[String(r[8]).trim() + '|' + (r[5] === 'Ja' ? 1 : 0)] = p;
       return [p == null ? r[6] : p]; // kein neuer Preis -> alten behalten
     });
     sh.getRange(2, 7, n, 1).setValues(prices);
@@ -30,7 +32,36 @@ function updatePrices() {
     });
     sh.getRange(2, 10, n, 1).setValues(imgs);
   });
+  speichereVerlauf_(heute);
   try { linkDriveImages(); } catch (e) { Logger.log('Drive-Bilder übersprungen: ' + e.message); }
+}
+
+// ---------- Preisverlauf ----------
+// Blatt „Preisverlauf“: jede Nacht eine Zeile je Karte (Datum | TCGdex-ID | Reverse Holo | Preis).
+// TCGdex liefert keinen Verlauf, darum sammeln wir ihn selbst – er wächst ab dem ersten Lauf.
+const VERLAUF = 'Preisverlauf';
+const tag_ = d => d instanceof Date ? Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(d);
+
+function speichereVerlauf_(heute) {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(VERLAUF) || ss.insertSheet(VERLAUF).appendRow(['Datum', 'TCGdex-ID', 'Reverse Holo', 'Preis']);
+  const datum = tag_(new Date());
+  const letzte = sh.getLastRow();
+  if (letzte > 1 && tag_(sh.getRange(letzte, 1).getValue()) === datum) return; // heute schon gespeichert
+  const zeilen = Object.keys(heute).map(k => { const [id, rh] = k.split('|'); return [datum, id, rh === '1' ? 'Ja' : '', heute[k]]; });
+  if (!zeilen.length) return;
+  sh.getRange(letzte + 1, 1, zeilen.length, 3).setNumberFormat('@'); // Datum/ID als Text, sonst macht Google ein deutsches Datum daraus
+  sh.getRange(letzte + 1, 1, zeilen.length, 4).setValues(zeilen);
+}
+
+// shortcut: liest jedes Mal das ganze Blatt (ok bis ~200.000 Zeilen ≈ 1 Jahr bei 500 Karten), danach alte Zeilen löschen.
+function getVerlauf(id, rh) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(VERLAUF);
+  if (!sh || sh.getLastRow() < 2) return [];
+  id = String(id).trim().toLowerCase();
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
+    .filter(r => String(r[1]).toLowerCase() === id && (r[2] === 'Ja') === rh && typeof r[3] === 'number')
+    .map(r => [tag_(r[0]), r[3]]);
 }
 
 // Reverse Holo = Ja -> Cardmarket-Trend der Holo-/Reverse-Variante, sonst normaler Trend.
@@ -121,6 +152,7 @@ function doGet(e) {
   if (!e || !e.parameter || e.parameter.key !== eigenschaften_().getProperty('KEY')) return json_({ ok: false, error: 'Falscher Schlüssel' });
   const eigeneUrl = ScriptApp.getService().getUrl();
   if (/\/exec$/.test(eigeneUrl || '')) eigenschaften_().setProperty('URL', eigeneUrl);
+  if (e.parameter.verlauf) return json_({ ok: true, punkte: getVerlauf(e.parameter.verlauf, e.parameter.rh === '1') });
   return json_({ ok: true, cards: getCards() });
 }
 
@@ -239,5 +271,6 @@ function selfTest() {
   eq(matchFile('IMG_2024 Kopie.jpg'), null, 'fremde Datei');
   eq(imgKey('PAF', 74, false), imgKey('PAF', '074', false), 'führende Null');
   eq(idKey('swshp-SWSH287'), idKey(' SWSHP-swsh287 '), 'TCGdex-ID als Dateiname');
+  eq(tag_('2026-11-29'), '2026-11-29', 'Datum als Text');
   Logger.log('Selbsttest ok');
 }

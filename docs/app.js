@@ -27,6 +27,9 @@ if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
 let ansicht = cfg ? 'liste' : 'setup';
 let offen = null;
 const info = {};                       // Zusatzinfos von TCGdex je Karte
+const verlauf = {};                    // Preisverlauf je "<ID>|<RH>" aus dem Blatt „Preisverlauf“
+const SPANNEN = { '1W': 7, '1M': 30, '3M': 91, '1J': 365 };
+let spanne = '1M';
 
 function meldung(text, fehler) {
   $('#meldung').textContent = text || '';
@@ -207,8 +210,16 @@ function zeigeDetail(k, richtung) {
   if (k.id && !info[k.id]) {
     fetch('https://api.tcgdex.net/v2/de/cards/' + encodeURIComponent(k.id))
       .then(r => r.json())
-      .then(c => { info[k.id] = { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator }; if (offen === k) zeichneDetail(); })
+      .then(c => { info[k.id] = { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator, cm: c.pricing?.cardmarket }; if (offen === k) zeichneDetail(); })
       .catch(() => {});
+  }
+  const vk = k.id + '|' + (k.rh ? 1 : 0);
+  if (k.id && cfg && !verlauf[vk]) {
+    verlauf[vk] = 'lädt';
+    holeJson(cfg.url + '?key=' + encodeURIComponent(cfg.key) + '&verlauf=' + encodeURIComponent(k.id) + '&rh=' + (k.rh ? 1 : 0))
+      .then(d => { verlauf[vk] = d.ok ? d.punkte : []; })
+      .catch(() => { delete verlauf[vk]; })
+      .then(() => { if (offen === k) zeichneDetail(); });
   }
 }
 
@@ -232,10 +243,61 @@ function zeichneDetail() {
     '</div>' +
     `<button class="dbtn ${k.owned ? 'hat' : 'nicht'}" id="dumschalten">${k.owned ? '✓ Habe ich' : '+ Habe ich'}</button>` +
     `<div class="hinweis">${k.owned ? 'Antippen, um wieder als fehlend zu markieren' : 'Fehlt noch'}</div>` +
-    '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl><div class="links">' +
+    '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + preisKurve(k, i.cm) + '<div class="links">' +
     (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
     `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
 }
+
+// ---------- Preisverlauf ----------
+// Punkte [[yyyy-mm-dd, Preis], …] der gewählten Spanne; heute = letzter Tag.
+function punkteIn(punkte, tage, heute = new Date()) {
+  const ab = new Date(heute.getTime() - tage * 864e5).toISOString().slice(0, 10);
+  return punkte.filter(p => p[0] >= ab);
+}
+
+function preisKurve(k, cm) {
+  if (!k.id) return '';
+  const v = verlauf[k.id + '|' + (k.rh ? 1 : 0)];
+  const knoepfe = '<div class="row spannen">' + Object.keys(SPANNEN).map(s =>
+    `<button class="chip${s === spanne ? ' on' : ''}" data-spanne="${s}">${s}</button>`).join('') + '</div>';
+  // Cardmarket-Durchschnitte von TCGdex: sofort da, auch bevor der eigene Verlauf gewachsen ist
+  const h = k.rh ? '-holo' : '', avg = cm && [['1 Tag', cm['avg1' + h]], ['7 Tage', cm['avg7' + h]], ['30 Tage', cm['avg30' + h]]].filter(a => a[1] > 0);
+  const schnitt = avg && avg.length ? '<div class="schnitt">Ø Cardmarket: ' + avg.map(a => `${a[0]} <b>${eur(a[1])}</b>`).join(' · ') + '</div>' : '';
+  let inhalt;
+  if (!Array.isArray(v)) inhalt = `<p class="klein">${v === 'lädt' ? 'Lade Verlauf …' : cfg ? 'Verlauf nicht erreichbar (offline?)' : ''}</p>`;
+  else {
+    const p = punkteIn(v, SPANNEN[spanne]);
+    if (p.length < 2) inhalt = `<p class="klein">Noch zu wenig Daten. Der Preis wird jede Nacht gespeichert${v.length ? ' (seit ' + deDatum(v[0][0]) + ')' : ''} – die Kurve wächst von Tag zu Tag.</p>`;
+    else {
+      const W = 300, H = 120, werte = p.map(x => x[1]);
+      let lo = Math.min(...werte), hi = Math.max(...werte);
+      if (hi === lo) { lo -= 0.01; hi += 0.01; }
+      const X = i => (i / (p.length - 1)) * W, Y = w => 8 + (1 - (w - lo) / (hi - lo)) * (H - 16);
+      const linie = p.map((x, i) => X(i).toFixed(1) + ',' + Y(x[1]).toFixed(1)).join(' ');
+      const diff = werte[werte.length - 1] - werte[0], proz = werte[0] ? diff / werte[0] * 100 : 0;
+      inhalt = `<div class="kopfzeile"><span>${eur(werte[werte.length - 1])}</span><span class="${diff < 0 ? 'runter' : ''}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))} (${diff >= 0 ? '+' : '−'}${Math.abs(proz).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></div>` +
+        `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Preisverlauf ${spanne}: von ${eur(werte[0])} auf ${eur(werte[werte.length - 1])}" data-punkte='${esc(JSON.stringify(p))}'>` +
+        `<line x1="0" x2="${W}" y1="${Y(hi)}" y2="${Y(hi)}" class="gitter"/><line x1="0" x2="${W}" y1="${Y(lo)}" y2="${Y(lo)}" class="gitter"/>` +
+        `<polygon points="0,${H} ${linie} ${W},${H}" class="flaeche"/><polyline points="${linie}" class="kurve"/>` +
+        `<line class="zeiger" y1="0" y2="${H}" hidden/></svg>` +
+        `<div class="achse"><span>${deDatum(p[0][0])}</span><span class="wert" aria-live="polite">hoch ${eur(Math.max(...werte))} · tief ${eur(Math.min(...werte))}</span><span>${deDatum(p[p.length - 1][0])}</span></div>`;
+    }
+  }
+  return `<div class="kurvebox"><div class="ktitel">Preisverlauf</div>${inhalt}${knoepfe}${schnitt}</div>`;
+}
+
+// Finger/Maus über der Kurve: Datum und Preis des nächsten Tages zeigen
+function zeigePunkt(e) {
+  const svg = e.target.closest?.('.kurvebox svg');
+  if (!svg) return;
+  const p = JSON.parse(svg.dataset.punkte), r = svg.getBoundingClientRect();
+  const i = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (p.length - 1));
+  const x = i / (p.length - 1) * 300, z = svg.querySelector('.zeiger');
+  z.setAttribute('x1', x); z.setAttribute('x2', x); z.removeAttribute('hidden');
+  svg.parentNode.querySelector('.wert').textContent = deDatum(p[i][0]) + ': ' + eur(p[i][1]);
+}
+document.addEventListener('pointermove', zeigePunkt);
+document.addEventListener('pointerdown', zeigePunkt);
 
 // Gibt es dieselbe Karte auch als Reverse Holo? Dann bekommt die normale Version ein „Normal“-Schild.
 const hatRhVariante = k => karten.some(x => x.rh && x.sheet === k.sheet && x.code === k.code && x.num === k.num);
@@ -258,6 +320,7 @@ document.addEventListener('click', async e => {
     leiste();
     return render();
   }
+  if (t.dataset.spanne) { spanne = t.dataset.spanne; return zeichneDetail(); }
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
@@ -290,7 +353,8 @@ function blaettere(schritt) {
   if (offen && i >= 0 && i < blaettern.length) zeigeDetail(blaettern[i], schritt);
 }
 let start = null;
-$('#detail').addEventListener('touchstart', e => { start = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+// Wischen über der Kurve liest Preise ab und blättert nicht weiter
+$('#detail').addEventListener('touchstart', e => { start = e.touches.length === 1 && !e.target.closest('.kurvebox svg') ? e.touches[0] : null; }, { passive: true });
 $('#detail').addEventListener('touchend', e => {
   if (!start) return;
   const dx = e.changedTouches[0].clientX - start.clientX, dy = e.changedTouches[0].clientY - start.clientY;

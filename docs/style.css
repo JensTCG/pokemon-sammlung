@@ -88,3 +88,22 @@ dd { margin:0; }
 /* Startseite: Filter-Knöpfe füllen jede Zeile ganz aus, Schrift etwas größer. */
 header .row > * { flex:1 1 auto; text-align:center; font-size:16px; padding:7px 9px; }
 header .row select { font-size:15px; padding:7px 6px; }
+/* Preisverlauf: dünne Tintenlinie, Gitter nur für hoch/tief. */
+.kurvebox { margin:14px 0; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); }
+.ktitel { color:var(--muted); font-size:18px; }
+.kopfzeile { display:flex; justify-content:space-between; align-items:baseline; font-size:27px; margin-bottom:6px; }
+.kopfzeile span + span { font-size:18px; }
+.kopfzeile .runter { color:var(--accent); }
+.kurvebox svg { display:block; width:100%; height:140px; overflow:visible; touch-action:pan-y; cursor:crosshair; }
+.kurve { fill:none; stroke:var(--text); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+.flaeche { fill:var(--text); opacity:.07; }
+.gitter { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 4; vector-effect:non-scaling-stroke; opacity:.5; }
+.zeiger { stroke:var(--accent); stroke-width:2; vector-effect:non-scaling-stroke; }
+.achse { display:flex; justify-content:space-between; gap:6px; font-size:15px; color:var(--muted); margin-top:6px; }
+.achse { flex-wrap:wrap; }
+.achse .wert { order:1; flex-basis:100%; color:var(--text); text-align:center; font-size:17px; }
+.kurvebox .spannen { margin-top:10px; }
+.kurvebox .spannen .chip { flex:1; font-size:18px; padding:8px; }
+.schnitt { margin-top:12px; font-size:17px; line-height:1.6; color:var(--muted); }
+.schnitt b { color:var(--text); font-weight:400; }
+.zeiger[hidden] { display:none; }
