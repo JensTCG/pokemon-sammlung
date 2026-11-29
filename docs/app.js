@@ -254,6 +254,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.design) {
     merke('design', t.dataset.design);
     if (t.dataset.design === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t.dataset.design;
+    leiste();
     return render();
   }
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
@@ -277,6 +278,10 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
 });
+// Handy-Leiste oben (Uhrzeit, Akku) in der Papierfarbe des gewählten Aussehens färben.
+function leiste() { $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); }
+leiste();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', leiste);
 addEventListener('popstate', () => { if (offen) schliesseDetail(); });
 
 function blaettere(schritt) {
