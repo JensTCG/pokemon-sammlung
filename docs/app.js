@@ -272,7 +272,9 @@ function preisKurve(k, cm) {
       const W = 300, H = 120, werte = p.map(x => x[1]);
       let lo = Math.min(...werte), hi = Math.max(...werte);
       if (hi === lo) { lo -= 0.01; hi += 0.01; }
-      const X = i => (i / (p.length - 1)) * W, Y = w => 8 + (1 - (w - lo) / (hi - lo)) * (H - 16);
+      // x nach Datum, nicht nach Index: ältere Punkte sind wöchentlich, die letzten 14 Tage täglich
+      const t0 = Date.parse(p[0][0]), dt = Date.parse(p[p.length - 1][0]) - t0 || 1;
+      const X = i => (Date.parse(p[i][0]) - t0) / dt * W, Y = w => 8 + (1 - (w - lo) / (hi - lo)) * (H - 16);
       const linie = p.map((x, i) => X(i).toFixed(1) + ',' + Y(x[1]).toFixed(1)).join(' ');
       const diff = werte[werte.length - 1] - werte[0], proz = werte[0] ? diff / werte[0] * 100 : 0;
       inhalt = `<div class="kopfzeile"><span>${eur(werte[werte.length - 1])}</span><span class="${diff < 0 ? 'runter' : ''}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))} (${diff >= 0 ? '+' : '−'}${Math.abs(proz).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></div>` +
@@ -291,8 +293,11 @@ function zeigePunkt(e) {
   const svg = e.target.closest?.('.kurvebox svg');
   if (!svg) return;
   const p = JSON.parse(svg.dataset.punkte), r = svg.getBoundingClientRect();
-  const i = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (p.length - 1));
-  const x = i / (p.length - 1) * 300, z = svg.querySelector('.zeiger');
+  const t0 = Date.parse(p[0][0]), dt = Date.parse(p[p.length - 1][0]) - t0 || 1;
+  const ziel = t0 + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dt;
+  let i = 0;
+  p.forEach((q, j) => { if (Math.abs(Date.parse(q[0]) - ziel) < Math.abs(Date.parse(p[i][0]) - ziel)) i = j; });
+  const x = (Date.parse(p[i][0]) - t0) / dt * 300, z = svg.querySelector('.zeiger');
   z.setAttribute('x1', x); z.setAttribute('x2', x); z.removeAttribute('hidden');
   svg.parentNode.querySelector('.wert').textContent = deDatum(p[i][0]) + ': ' + eur(p[i][1]);
 }

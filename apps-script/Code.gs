@@ -39,6 +39,7 @@ function updatePrices() {
 // ---------- Preisverlauf ----------
 // Blatt „Preisverlauf“: jede Nacht eine Zeile je Karte (Datum | TCGdex-ID | Reverse Holo | Preis).
 // TCGdex liefert keinen Verlauf, darum sammeln wir ihn selbst – er wächst ab dem ersten Lauf.
+// Damit das Blatt kurz bleibt: die letzten 14 Tage täglich (für 1W), älter nur noch montags (1 Punkt pro Woche).
 const VERLAUF = 'Preisverlauf';
 const tag_ = d => d instanceof Date ? Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(d);
 
@@ -52,9 +53,23 @@ function speichereVerlauf_(heute) {
   if (!zeilen.length) return;
   sh.getRange(letzte + 1, 1, zeilen.length, 3).setNumberFormat('@'); // Datum/ID als Text, sonst macht Google ein deutsches Datum daraus
   sh.getRange(letzte + 1, 1, zeilen.length, 4).setValues(zeilen);
+  ausduennen_(sh);
 }
 
-// shortcut: liest jedes Mal das ganze Blatt (ok bis ~200.000 Zeilen ≈ 1 Jahr bei 500 Karten), danach alte Zeilen löschen.
+const behalten_ = (datum, grenze) => datum >= grenze || new Date(datum + 'T12:00:00Z').getUTCDay() === 1;
+
+function ausduennen_(sh) {
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const grenze = tag_(new Date(Date.now() - 14 * 864e5));
+  const alle = sh.getRange(2, 1, n, 4).getValues();
+  const rest = alle.filter(r => behalten_(tag_(r[0]), grenze));
+  if (rest.length === alle.length) return;
+  sh.getRange(2, 1, n, 4).clearContent();
+  if (rest.length) sh.getRange(2, 1, rest.length, 4).setValues(rest);
+}
+
+// Liest das ganze Blatt; durch das Ausdünnen bleiben es ~66 Zeilen pro Karte und Jahr.
 function getVerlauf(id, rh) {
   const sh = SpreadsheetApp.getActive().getSheetByName(VERLAUF);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -272,5 +287,6 @@ function selfTest() {
   eq(imgKey('PAF', 74, false), imgKey('PAF', '074', false), 'führende Null');
   eq(idKey('swshp-SWSH287'), idKey(' SWSHP-swsh287 '), 'TCGdex-ID als Dateiname');
   eq(tag_('2026-11-29'), '2026-11-29', 'Datum als Text');
+  eq([behalten_('2026-11-20', '2026-11-15'), behalten_('2026-11-10', '2026-11-15'), behalten_('2026-11-09', '2026-11-15')], [true, false, true], 'Ausdünnen (09.11. = Montag)');
   Logger.log('Selbsttest ok');
 }
