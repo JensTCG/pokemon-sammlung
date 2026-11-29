@@ -79,3 +79,9 @@ dd { margin:0; }
 .haupt { width:100%; padding:14px; border:2px solid var(--text); border-radius:var(--krakel); background:var(--text); color:var(--bg); font-size:18px; margin-top:8px; }
 .zweit { width:100%; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); margin-top:8px; }
 .klein { color:var(--muted); font-size:15px; }
+/* Einstellungen: größere Schrift, Aussehen-Knöpfe so breit wie die Knöpfe darunter. */
+.setup h2 { font-size:28px; font-weight:400; margin:0 0 10px; }
+.setup .klein, .setup label { font-size:18px; }
+.setup .row { margin-bottom:12px; }
+.setup .row .chip { flex:1; font-size:19px; padding:10px 8px; }
+.setup .haupt, .setup .zweit { font-size:20px; padding:14px 16px; }
