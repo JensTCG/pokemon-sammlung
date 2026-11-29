@@ -262,7 +262,7 @@ function preisKurve(k, cm) {
     `<button class="chip${s === spanne ? ' on' : ''}" data-spanne="${s}">${s}</button>`).join('') + '</div>';
   // Cardmarket-Durchschnitte von TCGdex: sofort da, auch bevor der eigene Verlauf gewachsen ist
   const h = k.rh ? '-holo' : '', avg = cm && [['1 Tag', cm['avg1' + h]], ['7 Tage', cm['avg7' + h]], ['30 Tage', cm['avg30' + h]]].filter(a => a[1] > 0);
-  const schnitt = avg && avg.length ? '<div class="schnitt">Ø Cardmarket: ' + avg.map(a => `${a[0]} <b>${eur(a[1])}</b>`).join(' · ') + '</div>' : '';
+  const schnitt = avg && avg.length ? '<div class="schnitt">Ø Cardmarket: ' + avg.map(a => `<span class="nw">${a[0]} <b>${eur(a[1])}</b></span>`).join(' · ') + '</div>' : '';
   let inhalt;
   if (!Array.isArray(v)) inhalt = `<p class="klein">${v === 'lädt' ? 'Lade Verlauf …' : cfg ? 'Verlauf nicht erreichbar (offline?)' : ''}</p>`;
   else {

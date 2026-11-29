@@ -50,8 +50,8 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 #detail.offen { display:block; }
 .dtop { position:sticky; top:0; display:flex; align-items:center; gap:8px; padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top)); background:var(--bg); border-bottom:2px solid var(--line); }
 .dtop button { background:none; border:0; font-size:30px; line-height:1; padding:4px 10px; }
-.dtop span { font-size:19px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#dpos { margin-left:auto; padding-right:6px; color:var(--muted); font-size:14px; white-space:nowrap; }
+.dtop span { font-size:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#dpos { margin-left:auto; padding-right:6px; color:var(--muted); font-size:16px; white-space:nowrap; }
 .dbody { padding:16px; max-width:480px; margin:0 auto; touch-action:pan-y; }
 .von-rechts { animation:rein-rechts .2s ease-out; }
 .von-links { animation:rein-links .2s ease-out; }
@@ -63,18 +63,18 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 .bigwrap.holo { padding:5px; background:linear-gradient(135deg, #ff6ec7, #ffd86e, #6effa8, #6ec8ff, #b46eff, #ff6ec7); background-size:300% 300%; animation:holo 6s linear infinite; }
 @keyframes holo { to { background-position:300% 300%; } }
 .variante { position:absolute; top:14px; left:50%; transform:translateX(-50%); padding:6px 16px; border:2px solid var(--line); border-radius:var(--krakel);
-            font-size:17px; white-space:nowrap; background:var(--card); color:var(--text); }
+            font-size:19px; white-space:nowrap; background:var(--card); color:var(--text); }
 .rh-gross { background:var(--accent); border-color:var(--accent); color:#fff; }
 @media (prefers-reduced-motion: reduce) { .bigwrap.holo { animation:none; } }
 .bigph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
-.dbtn { display:block; width:100%; margin:16px 0 6px; padding:14px; border:2px solid var(--line); border-radius:var(--krakel); font-size:19px; }
+.dbtn { display:block; width:100%; margin:16px 0 6px; padding:14px; border:2px solid var(--line); border-radius:var(--krakel); font-size:22px; }
 .dbtn.hat { background:var(--text); color:var(--bg); }
 .dbtn.nicht { background:var(--card); border-color:var(--accent); color:var(--accent); }
-.hinweis { text-align:center; color:var(--muted); font-size:14px; }
-dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:14px 0; }
+.hinweis { text-align:center; color:var(--muted); font-size:17px; }
+dl { font-size:19px; display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:14px 0; }
 dt { color:var(--muted); }
 dd { margin:0; }
-.links a { display:block; padding:12px; margin-top:8px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); color:var(--text); text-decoration:none; text-align:center; }
+.links a { display:block; padding:12px; margin-top:8px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); color:var(--text); text-decoration:none; text-align:center; font-size:19px; }
 
 .setup { padding:16px; max-width:480px; margin:0 auto; }
 .setup label { display:block; margin:12px 0; color:var(--muted); }
@@ -93,20 +93,21 @@ header .row > * { flex:1 1 auto; text-align:center; font-size:16px; padding:7px 
 header .row select { font-size:15px; padding:7px 6px; }
 /* Preisverlauf: dünne Tintenlinie, Gitter nur für hoch/tief. */
 .kurvebox { margin:14px 0; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); }
-.ktitel { color:var(--muted); font-size:18px; }
-.kopfzeile { display:flex; justify-content:space-between; align-items:baseline; font-size:27px; margin-bottom:6px; }
-.kopfzeile span + span { font-size:18px; }
+.ktitel { color:var(--muted); font-size:20px; }
+.kopfzeile { display:flex; justify-content:space-between; align-items:baseline; font-size:30px; margin-bottom:6px; }
+.kopfzeile span + span { font-size:20px; }
 .kopfzeile .runter { color:var(--accent); }
 .kurvebox svg { display:block; width:100%; height:140px; overflow:visible; touch-action:pan-y; cursor:crosshair; }
 .kurve { fill:none; stroke:var(--text); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
 .flaeche { fill:var(--text); opacity:.07; }
 .gitter { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 4; vector-effect:non-scaling-stroke; opacity:.5; }
 .zeiger { stroke:var(--accent); stroke-width:2; vector-effect:non-scaling-stroke; }
-.achse { display:flex; justify-content:space-between; gap:6px; font-size:15px; color:var(--muted); margin-top:6px; }
+.achse { display:flex; justify-content:space-between; gap:6px; font-size:17px; color:var(--muted); margin-top:6px; }
 .achse { flex-wrap:wrap; }
-.achse .wert { order:1; flex-basis:100%; color:var(--text); text-align:center; font-size:17px; }
+.achse .wert { order:1; flex-basis:100%; color:var(--text); text-align:center; font-size:19px; }
 .kurvebox .spannen { margin-top:10px; }
-.kurvebox .spannen .chip { flex:1; font-size:18px; padding:8px; }
-.schnitt { margin-top:12px; font-size:17px; line-height:1.6; color:var(--muted); }
+.kurvebox .spannen .chip { flex:1; font-size:20px; padding:8px; }
+.schnitt { margin-top:12px; font-size:19px; line-height:1.6; color:var(--muted); }
 .schnitt b { color:var(--text); font-weight:400; }
 .zeiger[hidden] { display:none; }
+.schnitt .nw { white-space:nowrap; }
