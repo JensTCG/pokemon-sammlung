@@ -43,8 +43,8 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
        background:var(--card); color:var(--text); font-size:20px; line-height:1; display:flex; align-items:center; justify-content:center; padding:0; }
 .c:not(.fehlt) .own { background:var(--text); color:var(--bg); }
 .rh { position:absolute; top:4px; left:4px; background:var(--accent); color:#fff; font-size:11px; padding:1px 5px; border-radius:var(--krakel); }
-.c .t { font-size:17px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.c .s { font-size:15px; color:var(--muted); display:flex; justify-content:space-between; }
+.c .t { font-size:20px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.c .s { font-size:17px; color:var(--muted); display:flex; justify-content:space-between; }
 
 #detail { position:fixed; inset:0; z-index:5; background:var(--bg); overflow-y:auto; display:none; }
 #detail.offen { display:block; }
