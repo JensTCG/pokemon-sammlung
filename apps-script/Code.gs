@@ -186,8 +186,11 @@ function linkDriveImages() {
     const it = folders.next().getFiles();
     while (it.hasNext()) {
       const f = it.next();
-      const m = f.getMimeType().indexOf('image/') === 0 && matchFile(f.getName());
-      if (m) files[imgKey(m.code, m.num, m.rh)] = 'https://drive.google.com/file/d/' + f.getId() + '/view';
+      if (f.getMimeType().indexOf('image/') !== 0) continue;
+      const link = 'https://drive.google.com/file/d/' + f.getId() + '/view';
+      const m = matchFile(f.getName());
+      if (m) files[imgKey(m.code, m.num, m.rh)] = link;
+      files[idKey(f.getName().replace(/\.[^.]+$/, ''))] = link; // auch "<TCGdex-ID>.jpg", z. B. "swshp-SWSH287.jpg"
     }
     if (!Object.keys(files).length) return;
     const sh = ss.getSheetByName(name);
@@ -195,7 +198,8 @@ function linkDriveImages() {
     if (n < 1) return;
     const rows = sh.getRange(2, 1, n, 10).getValues();
     // eigenes Foto gewinnt; Reverse-Zeile nimmt das normale Foto, wenn es kein eigenes RH-Foto gibt
-    const out = rows.map(r => [files[imgKey(r[3], r[4], r[5] === 'Ja')] || files[imgKey(r[3], r[4], false)] || r[9]]);
+    const out = rows.map(r => [files[imgKey(r[3], r[4], r[5] === 'Ja')] || files[imgKey(r[3], r[4], false)] ||
+      (r[8] && files[idKey(r[8])]) || r[9]]);
     sh.getRange(2, 10, n, 1).setValues(out);
   });
 }
@@ -207,6 +211,10 @@ function matchFile(fileName) {
 
 function imgKey(code, num, rh) {
   return String(code).trim().toUpperCase() + '|' + String(num).trim().toUpperCase().replace(/^0+(?=\d)/, '') + '|' + (rh ? 1 : 0);
+}
+
+function idKey(id) {
+  return 'ID|' + String(id).trim().toLowerCase();
 }
 
 // Eigene Fotos: Drive-Link in Spalte J einfügen, er wird zur Vorschau-Adresse umgebaut.
@@ -230,5 +238,6 @@ function selfTest() {
   eq(matchFile('G1.jpg'), { code: 'G1', num: '', rh: false }, 'Dateiname ohne Nummer');
   eq(matchFile('IMG_2024 Kopie.jpg'), null, 'fremde Datei');
   eq(imgKey('PAF', 74, false), imgKey('PAF', '074', false), 'führende Null');
+  eq(idKey('swshp-SWSH287'), idKey(' SWSHP-swsh287 '), 'TCGdex-ID als Dateiname');
   Logger.log('Selbsttest ok');
 }
