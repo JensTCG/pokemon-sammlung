@@ -65,9 +65,6 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 .rh-gross { background:var(--accent); border-color:var(--accent); color:#fff; }
 @media (prefers-reduced-motion: reduce) { .bigwrap.holo { animation:none; } }
 .bigph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
-.dbtn { display:block; width:100%; margin:16px 0 6px; padding:14px; border:2px solid var(--line); border-radius:var(--krakel); font-size:22px; }
-.dbtn.nicht { background:var(--card); border-color:var(--accent); color:var(--accent); }
-.hinweis { text-align:center; color:var(--muted); font-size:17px; }
 dl { font-size:19px; display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:14px 0; }
 dt { color:var(--muted); }
 dd { margin:0; }
@@ -120,4 +117,3 @@ header .row select { font-size:15px; padding:7px 6px; }
 .kauf .zweit { font-size:20px; }
 .kauf .klein { font-size:17px; }
 .kauflinie { stroke:var(--plus); stroke-width:2; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }
-.kauf .leise { display:block; margin:12px auto 0; background:none; border:0; color:var(--muted); font-size:17px; text-decoration:underline; padding:6px; }

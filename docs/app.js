@@ -133,11 +133,6 @@ function bilderVorladen() {
   karten.forEach((k, i) => { if (k.img) setTimeout(() => { new Image().src = k.img; }, i * 50); });
 }
 
-function umschalten(k) {
-  k.owned = !k.owned;
-  vormerken(k);
-}
-
 // Nur der letzte Stand zählt; noch nicht gesendete Kaufdaten bleiben dabei erhalten.
 function vormerken(k, buy) {
   merke('karten', karten);
@@ -150,13 +145,13 @@ function vormerken(k, buy) {
   sync();
 }
 
-// Kaufdaten aus der Kartenseite übernehmen. Kaufpreis eingetragen = Karte gehört mir.
+// Kaufdaten aus der Kartenseite übernehmen. Kaufpreis eingetragen = Karte gehört mir, Preis gelöscht = fehlt.
 function kaufen() {
   const k = offen, datum = $('#kdatum').value, roh = $('#kpreis').value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
   const preis = roh === '' ? '' : Number(roh);
   if (preis !== '' && !(preis >= 0 && preis < 1e6)) return alert('Bitte einen Preis wie 12,50 eingeben.');
   k.buyDate = datum; k.buyPrice = preis || 0;
-  if (preis !== '') k.owned = true;
+  k.owned = preis !== '';
   vormerken(k, { date: datum, price: preis === '' ? '' : Math.round(preis * 100) / 100 });
 }
 
@@ -268,7 +263,6 @@ function zeichneDetail() {
     (k.rh ? '<span class="variante rh-gross">Reverse Holo</span>'
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
     '</div>' +
-    (k.owned ? '' : '<button class="dbtn nicht" id="dumschalten">+ Habe ich</button><div class="hinweis">Fehlt noch</div>') +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
     (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
     `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
@@ -281,8 +275,7 @@ function kaufBox(k) {
       `<div class="klein">Bezahlt ${eur(k.buyPrice)}${k.buyDate ? ' am ' + deDatum(k.buyDate) : ''} · heute ${eur(k.price)}</div>` : '') +
     `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
     `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${k.buyPrice ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
-    `<button class="zweit" id="kspeichern">Kauf speichern</button>` +
-    (k.owned ? '<button class="leise" id="dumschalten">Doch nicht in Besitz</button>' : '') + '</div>';
+    `<button class="zweit" id="kspeichern">Kauf speichern</button></div>`;
 }
 
 // ---------- Preisverlauf ----------
@@ -366,7 +359,6 @@ document.addEventListener('click', async e => {
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
-    case 'dumschalten': return umschalten(offen);
     case 'kspeichern': return kaufen();
     case 'zurueck': return history.back();
     case 'einst': if (cfg) { ansicht = 'einst'; render(); } return;
