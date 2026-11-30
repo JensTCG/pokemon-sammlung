@@ -5,6 +5,11 @@
 const $ = q => document.querySelector(q);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const pz = v => v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %';
+// Gewinn/Verlust gegenüber dem Kaufpreis; null, wenn Kaufpreis oder aktueller Preis fehlt
+const gewinn = k => k.buyPrice > 0 && k.price > 0 ? k.price - k.buyPrice : null;
+// „+2,80 €“ grün bzw. „−1,20 €“ rot
+const plusMinus = (d, extra = '') => `<span class="${d < 0 ? 'minus' : 'plus'}">${d < 0 ? '−' : '+'}${eur(Math.abs(d))}${extra}</span>`;
 const deDatum = iso => iso ? iso.split('-').reverse().join('.') : '';
 const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
 // „sammlung.“ davor: Podboard auf derselben Adresse nutzt teils dieselben Namen (z. B. cfg). Umzug alter Werte: index.html.
@@ -19,6 +24,7 @@ const SORTIER = {
   'Neu → alt': (a, b) => (!a.date - !b.date) || (b.date || '').localeCompare(a.date || '') || a.i - b.i,
   'Preis hoch': (a, b) => ohnePreis(a, b) || b.price - a.price || nachDatum(a, b),
   'Preis niedrig': (a, b) => ohnePreis(a, b) || a.price - b.price || nachDatum(a, b),
+  'Gewinn hoch': (a, b) => (gewinn(a) == null) - (gewinn(b) == null) || gewinn(b) - gewinn(a) || nachDatum(a, b),
   'Name A–Z': (a, b) => a.name.localeCompare(b.name, 'de') || nachDatum(a, b),
 };
 
@@ -74,7 +80,7 @@ async function laden(c = cfg) {
   karten = d.cards;
   nummerieren();
   // noch nicht gesendete Änderungen wieder drüberlegen, sonst springen sie kurz zurück
-  warte.forEach(w => { const k = finde(w); if (k) k.owned = w.owned; });
+  warte.forEach(w => { const k = finde(w); if (k) { k.owned = w.owned; if (w.buy) { k.buyDate = w.buy.date; k.buyPrice = w.buy.price || 0; } } });
   merke('karten', karten);
 }
 
@@ -129,13 +135,29 @@ function bilderVorladen() {
 
 function umschalten(k) {
   k.owned = !k.owned;
+  vormerken(k);
+}
+
+// Nur der letzte Stand zählt; noch nicht gesendete Kaufdaten bleiben dabei erhalten.
+function vormerken(k, buy) {
   merke('karten', karten);
-  warte = warte.filter(w => schluessel(w) !== schluessel(k)); // nur der letzte Stand zählt
-  warte.push({ sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh } });
+  const alt = warte.find(w => schluessel(w) === schluessel(k));
+  warte = warte.filter(w => w !== alt);
+  warte.push({ sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh }, buy: buy || alt?.buy });
   merke('warte', warte);
   render();
   if (offen === k) zeichneDetail();
   sync();
+}
+
+// Kaufdaten aus der Kartenseite übernehmen. Kaufpreis eingetragen = Karte gehört mir.
+function kaufen() {
+  const k = offen, datum = $('#kdatum').value, roh = $('#kpreis').value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  const preis = roh === '' ? '' : Number(roh);
+  if (preis !== '' && !(preis >= 0 && preis < 1e6)) return alert('Bitte einen Preis wie 12,50 eingeben.');
+  k.buyDate = datum; k.buyPrice = preis || 0;
+  if (preis !== '') k.owned = true;
+  vormerken(k, { date: datum, price: preis === '' ? '' : Math.round(preis * 100) / 100 });
 }
 
 // ---------- Anzeige ----------
@@ -170,9 +192,11 @@ function render() {
   if (!blaetter.includes(st.blatt)) st.blatt = 'Alle';
   const imBlatt = karten.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
   const hab = imBlatt.filter(k => k.owned);
-  const summe = a => a.reduce((s, k) => s + k.price, 0);
+  const summe = (a, f = 'price') => a.reduce((s, k) => s + k[f], 0);
+  const gekauft = imBlatt.filter(k => gewinn(k) != null), bezahlt = summe(gekauft, 'buyPrice'), d = summe(gekauft) - bezahlt;
   oben.innerHTML =
     `<div class="stats"><b>${hab.length}</b> von ${imBlatt.length} Karten · <b>${eur(summe(hab))}</b> von ${eur(summe(imBlatt))}</div>` +
+    (gekauft.length ? `<div class="stats">Bezahlt ${eur(bezahlt)} · heute ${eur(summe(gekauft))} · ${plusMinus(d, bezahlt ? ' (' + (d < 0 ? '−' : '+') + pz(Math.abs(d / bezahlt * 100)) + ')' : '')}</div>` : '') +
     `<div class="bar"><i style="width:${imBlatt.length ? hab.length / imBlatt.length * 100 : 0}%"></i></div>` +
     chips(blaetter, 'blatt') + '</div>' +
     chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') +
@@ -186,7 +210,7 @@ function render() {
     (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
     (k.rh ? '<span class="rh">RH</span>' : '') +
     `<button class="own" data-own="${k.i}" aria-label="${k.owned ? 'Als fehlend markieren' : 'Habe ich'}">${k.owned ? '✓' : '+'}</button></div>` +
-    `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${k.price ? eur(k.price) : ''}</span></div></div>`
+    `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${gewinn(k) != null ? plusMinus(gewinn(k)) : k.price ? eur(k.price) : ''}</span></div></div>`
   ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
 }
 
@@ -246,9 +270,19 @@ function zeichneDetail() {
     '</div>' +
     `<button class="dbtn ${k.owned ? 'hat' : 'nicht'}" id="dumschalten">${k.owned ? '✓ Habe ich' : '+ Habe ich'}</button>` +
     `<div class="hinweis">${k.owned ? 'Antippen, um wieder als fehlend zu markieren' : 'Fehlt noch'}</div>` +
-    '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + preisKurve(k, i.cm) + '<div class="links">' +
+    '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
     (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
     `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
+}
+
+function kaufBox(k) {
+  const g = gewinn(k);
+  return `<div class="kurvebox kauf"><div class="ktitel">Mein Kauf</div>` +
+    (g != null ? `<div class="kopfzeile"><span>${plusMinus(g)}</span><span class="${g < 0 ? 'minus' : 'plus'}">${g < 0 ? '−' : '+'}${pz(Math.abs(g / k.buyPrice * 100))}</span></div>` +
+      `<div class="klein">Bezahlt ${eur(k.buyPrice)}${k.buyDate ? ' am ' + deDatum(k.buyDate) : ''} · heute ${eur(k.price)}</div>` : '') +
+    `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
+    `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${k.buyPrice ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
+    `<button class="zweit" id="kspeichern">Kauf speichern</button></div>`;
 }
 
 // ---------- Preisverlauf ----------
@@ -283,6 +317,7 @@ function preisKurve(k, cm) {
       inhalt = `<div class="kopfzeile"><span>${eur(werte[werte.length - 1])}</span><span class="${diff < 0 ? 'runter' : ''}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))} (${diff >= 0 ? '+' : '−'}${Math.abs(proz).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></div>` +
         `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Preisverlauf ${spanne}: von ${eur(werte[0])} auf ${eur(werte[werte.length - 1])}" data-punkte='${esc(JSON.stringify(p))}'>` +
         `<line x1="0" x2="${W}" y1="${Y(hi)}" y2="${Y(hi)}" class="gitter"/><line x1="0" x2="${W}" y1="${Y(lo)}" y2="${Y(lo)}" class="gitter"/>` +
+        (k.buyPrice >= lo && k.buyPrice <= hi ? `<line x1="0" x2="${W}" y1="${Y(k.buyPrice)}" y2="${Y(k.buyPrice)}" class="kauflinie"/>` : '') +
         `<polygon points="0,${H} ${linie} ${W},${H}" class="flaeche"/><polyline points="${linie}" class="kurve"/>` +
         `<line class="zeiger" y1="0" y2="${H}" hidden/></svg>` +
         `<div class="achse"><span>${deDatum(p[0][0])}</span><span class="wert" aria-live="polite">hoch ${eur(Math.max(...werte))} · tief ${eur(Math.min(...werte))}</span><span>${deDatum(p[p.length - 1][0])}</span></div>`;
@@ -333,6 +368,7 @@ document.addEventListener('click', async e => {
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
     case 'dumschalten': return umschalten(offen);
+    case 'kspeichern': return kaufen();
     case 'zurueck': return history.back();
     case 'einst': if (cfg) { ansicht = 'einst'; render(); } return;
     case 'abbrechen': ansicht = 'liste'; meldung(''); return render();

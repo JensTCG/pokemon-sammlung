@@ -1,8 +1,9 @@
 // Pokémon-Sammlung: Preise von TCGdex (Cardmarket-Trend in EUR) + private Web-App.
 // Spalten je Blatt: A In Besitz | B Releasedatum | C Name | D Set Code | E Kartennummer
 //                   F Reverse Holo | G Aktueller Preis | H Link | I TCGdex-ID | J Bild
+//                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein)
 
-const SHEETS = ['Einzelkarten', 'Jens', 'Morpeko', 'Famieps', 'Zwieps'];
+const SHEETS = ['Einzelkarten', 'Hundekarten', 'Jens', 'Morpeko'];
 const API = 'https://api.tcgdex.net/v2/de/cards/';
 
 // ---------- Preise ----------
@@ -171,7 +172,7 @@ function doGet(e) {
   return json_({ ok: true, cards: getCards() });
 }
 
-// Body: {key, sheet, row, owned, check: {code, num, rh}}. check schützt davor, dass nach Sortieren
+// Body: {key, sheet, row, owned, check: {code, num, rh}, buy?: {date, price}}. check schützt davor, dass nach Sortieren
 // der Tabelle die falsche Zeile abgehakt wird.
 function doPost(e) {
   let d;
@@ -187,11 +188,27 @@ function doPost(e) {
     if (String(r[3]) !== String(c.code) || String(r[4]) !== String(c.num) || (r[5] === 'Ja') !== !!c.rh) {
       return json_({ ok: false, error: 'Tabelle wurde geändert, bitte App neu laden' });
     }
-    setOwned(d.sheet, d.row, !!d.owned);
+    let kauf = null;
+    if (d.buy) { try { kauf = pruefeKauf_(d.buy); } catch (err) { return json_({ ok: false, error: err.message }); } }
+    setOwned(d.sheet, d.row, !!d.owned); // „Habe ich“ beim Kauf setzt die App, hier zählt ihr letzter Stand
+    if (kauf) {
+      const [j, m, t] = kauf[0] ? kauf[0].split('-').map(Number) : [];
+      sh.getRange(d.row, 11, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']])
+        .setValues([[kauf[0] ? new Date(j, m - 1, t) : '', kauf[1]]]);
+    }
     return json_({ ok: true });
   } finally {
     lock.releaseLock();
   }
+}
+
+// Kaufdaten aus der App prüfen: Datum yyyy-MM-dd oder leer, Preis Zahl ≥ 0 oder leer. Gibt [datum, preis] zurück.
+function pruefeKauf_(b) {
+  const datum = b.date == null ? '' : String(b.date);
+  if (datum && !/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Ungültiges Kaufdatum');
+  const preis = b.price === '' || b.price == null ? '' : b.price;
+  if (preis !== '' && !(typeof preis === 'number' && isFinite(preis) && preis >= 0 && preis < 1e6)) throw new Error('Ungültiger Kaufpreis');
+  return [datum, preis === '' ? '' : Math.round(preis * 100) / 100];
 }
 
 function getCards() {
@@ -201,7 +218,7 @@ function getCards() {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
-    sh.getRange(2, 1, n, 10).getValues().forEach((r, i) => {
+    sh.getRange(2, 1, n, 12).getValues().forEach((r, i) => {
       if (!r[2]) return;
       cards.push({
         sheet: name, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
@@ -209,6 +226,7 @@ function getCards() {
         id: String(r[8]).trim(),
         num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
         link: r[7], img: driveImg(String(r[9]).trim()),
+        buyDate: tag_(r[10] || ''), buyPrice: typeof r[11] === 'number' ? r[11] : 0,
       });
     });
   });
@@ -288,5 +306,9 @@ function selfTest() {
   eq(idKey('swshp-SWSH287'), idKey(' SWSHP-swsh287 '), 'TCGdex-ID als Dateiname');
   eq(tag_('2026-11-29'), '2026-11-29', 'Datum als Text');
   eq([behalten_('2026-11-20', '2026-11-15'), behalten_('2026-11-10', '2026-11-15'), behalten_('2026-11-09', '2026-11-15')], [true, false, true], 'Ausdünnen (09.11. = Montag)');
+  eq(pruefeKauf_({ date: '2026-11-30', price: 12.345 }), ['2026-11-30', 12.35], 'Kauf ok');
+  eq(pruefeKauf_({ date: '', price: '' }), ['', ''], 'Kauf löschen');
+  ['30.11.2026', 'x'].forEach(dd => { try { pruefeKauf_({ date: dd }); throw 0; } catch (e) { if (e === 0) throw new Error('Datum ' + dd + ' durchgelassen'); } });
+  [-1, '5', NaN].forEach(pp => { try { pruefeKauf_({ price: pp }); throw 0; } catch (e) { if (e === 0) throw new Error('Preis ' + pp + ' durchgelassen'); } });
   Logger.log('Selbsttest ok');
 }

@@ -111,3 +111,15 @@ header .row select { font-size:15px; padding:7px 6px; }
 .schnitt b { color:var(--text); font-weight:400; }
 .zeiger[hidden] { display:none; }
 .schnitt .nw { white-space:nowrap; }
+/* Kauf: Gewinn grün, Verlust rot. Gestrichelte Linie im Preisverlauf = Kaufpreis. */
+:root { --plus:#1f8a3b; --minus:#D7372B; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --plus:#4cc06a; --minus:#E5483B; } }
+:root[data-theme=dark] { --plus:#4cc06a; --minus:#E5483B; }
+.plus { color:var(--plus); }
+.minus { color:var(--minus); }
+.kauf .row { margin:10px 0 0; flex-wrap:nowrap; }
+.kauf label { flex:1; min-width:0; font-size:17px; color:var(--muted); }
+.kauf input { display:block; width:100%; margin-top:4px; background:var(--bg); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:10px; font:inherit; font-size:19px; min-height:48px; }
+.kauf .zweit { font-size:20px; }
+.kauf .klein { font-size:17px; }
+.kauflinie { stroke:var(--plus); stroke-width:2; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }

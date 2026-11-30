@@ -39,13 +39,11 @@ Der **Dateiname** sagt, welche Karte: `<Set Code> <Nummer>` wie in der Tabelle.
 |---|---|---|
 | Einzelkarten | `G1.jpg` | Mistys Tränen |
 | Einzelkarten | `G2.jpg` | Kogas Ninjatrick |
-| Famieps | `CSV4C 158.jpg` | Famieps-ex |
 | Morpeko | `SWSH 287.jpg`, `SWSH 288.jpg`, `SWSH 289.jpg`, `SWSH 290.jpg` | Morpeko V-UNION |
 | Morpeko | `SHF SV44.jpg` | Morpeko (Glitzer-Tresor) |
-| Zwieps | `M23 13.jpg` | Zwieps (McDonald's 2023) |
 
 - Endung egal (.jpg, .png, .webp). Eigenes Reverse-Holo-Foto: `PAF 74 RH.jpg`. Ein eigenes Foto ersetzt auch ein TCGdex-Bild.
-- **Freigabe:** jeden der fünf Unterordner einmal auf **„Jeder mit dem Link: Betrachter“** stellen
+- **Freigabe:** jeden der vier Unterordner (Einzelkarten, Hundekarten, Jens, Morpeko) einmal auf **„Jeder mit dem Link: Betrachter“** stellen
   (Rechtsklick → Freigeben → Allgemeiner Zugriff). Sonst kann die App die Fotos nicht anzeigen. Die Tabelle bleibt privat.
 - Danach Menü **Pokémon-App → Eigene Bilder aus Drive übernehmen** (passiert sonst nachts automatisch).
 
