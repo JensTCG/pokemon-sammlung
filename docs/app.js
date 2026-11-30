@@ -209,7 +209,7 @@ function render() {
     `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
     (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
     (k.rh ? '<span class="rh">RH</span>' : '') +
-    `<button class="own" data-own="${k.i}" aria-label="${k.owned ? 'Als fehlend markieren' : 'Habe ich'}">${k.owned ? '✓' : '+'}</button></div>` +
+    '</div>' +
     `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${gewinn(k) != null ? plusMinus(gewinn(k)) : k.price ? eur(k.price) : ''}</span></div></div>`
   ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
 }
@@ -268,8 +268,7 @@ function zeichneDetail() {
     (k.rh ? '<span class="variante rh-gross">Reverse Holo</span>'
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
     '</div>' +
-    `<button class="dbtn ${k.owned ? 'hat' : 'nicht'}" id="dumschalten">${k.owned ? '✓ Habe ich' : '+ Habe ich'}</button>` +
-    `<div class="hinweis">${k.owned ? 'Antippen, um wieder als fehlend zu markieren' : 'Fehlt noch'}</div>` +
+    (k.owned ? '' : '<button class="dbtn nicht" id="dumschalten">+ Habe ich</button><div class="hinweis">Fehlt noch</div>') +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
     (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
     `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
@@ -282,7 +281,8 @@ function kaufBox(k) {
       `<div class="klein">Bezahlt ${eur(k.buyPrice)}${k.buyDate ? ' am ' + deDatum(k.buyDate) : ''} · heute ${eur(k.price)}</div>` : '') +
     `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
     `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${k.buyPrice ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
-    `<button class="zweit" id="kspeichern">Kauf speichern</button></div>`;
+    `<button class="zweit" id="kspeichern">Kauf speichern</button>` +
+    (k.owned ? '<button class="leise" id="dumschalten">Doch nicht in Besitz</button>' : '') + '</div>';
 }
 
 // ---------- Preisverlauf ----------
@@ -356,7 +356,6 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button, .c');
   if (!t) return;
   const k = i => karten.find(x => x.i === +i);
-  if (t.dataset.own !== undefined) return umschalten(k(t.dataset.own));
   if (t.dataset.design) {
     merke('design', t.dataset.design);
     if (t.dataset.design === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t.dataset.design;
