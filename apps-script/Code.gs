@@ -226,7 +226,7 @@ function getCards() {
         id: String(r[8]).trim(),
         num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
         link: r[7], img: driveImg(String(r[9]).trim()),
-        buyDate: tag_(r[10] || ''), buyPrice: typeof r[11] === 'number' ? r[11] : 0,
+        buyDate: tag_(r[10] || ''), buyPrice: typeof r[11] === 'number' ? r[11] : null, // null = kein Kauf, 0 = geschenkt
       });
     });
   });

@@ -7,7 +7,9 @@ const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const pz = v => v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %';
 // Gewinn/Verlust gegenüber dem Kaufpreis; null, wenn Kaufpreis oder aktueller Preis fehlt
-const gewinn = k => k.buyPrice > 0 && k.price > 0 ? k.price - k.buyPrice : null;
+// buyPrice: null = kein Kaufpreis, 0 = geschenkt. owned schützt vor alten zwischengespeicherten Karten (dort hieß 0 noch „kein Preis“).
+const hatKauf = k => k.owned && typeof k.buyPrice === 'number';
+const gewinn = k => hatKauf(k) && k.price > 0 ? k.price - k.buyPrice : null;
 // „+2,80 €“ grün bzw. „−1,20 €“ rot
 const plusMinus = (d, extra = '') => `<span class="${d < 0 ? 'minus' : 'plus'}">${d < 0 ? '−' : '+'}${eur(Math.abs(d))}${extra}</span>`;
 const deDatum = iso => iso ? iso.split('-').reverse().join('.') : '';
@@ -80,7 +82,7 @@ async function laden(c = cfg) {
   karten = d.cards;
   nummerieren();
   // noch nicht gesendete Änderungen wieder drüberlegen, sonst springen sie kurz zurück
-  warte.forEach(w => { const k = finde(w); if (k) { k.owned = w.owned; if (w.buy) { k.buyDate = w.buy.date; k.buyPrice = w.buy.price || 0; } } });
+  warte.forEach(w => { const k = finde(w); if (k) { k.owned = w.owned; if (w.buy) { k.buyDate = w.buy.date; k.buyPrice = w.buy.price === '' ? null : w.buy.price; } } });
   merke('karten', karten);
 }
 
@@ -150,7 +152,7 @@ function kaufen() {
   const k = offen, datum = $('#kdatum').value, roh = $('#kpreis').value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
   const preis = roh === '' ? '' : Number(roh);
   if (preis !== '' && !(preis >= 0 && preis < 1e6)) return alert('Bitte einen Preis wie 12,50 eingeben.');
-  k.buyDate = datum; k.buyPrice = preis || 0;
+  k.buyDate = datum; k.buyPrice = preis === '' ? null : preis;
   k.owned = preis !== '';
   vormerken(k, { date: datum, price: preis === '' ? '' : Math.round(preis * 100) / 100 });
 }
@@ -271,10 +273,10 @@ function zeichneDetail() {
 function kaufBox(k) {
   const g = gewinn(k);
   return `<div class="kurvebox kauf"><div class="ktitel">Mein Kauf</div>` +
-    (g != null ? `<div class="kopfzeile"><span>${plusMinus(g)}</span><span class="${g < 0 ? 'minus' : 'plus'}">${g < 0 ? '−' : '+'}${pz(Math.abs(g / k.buyPrice * 100))}</span></div>` +
-      `<div class="klein">Bezahlt ${eur(k.buyPrice)}${k.buyDate ? ' am ' + deDatum(k.buyDate) : ''} · heute ${eur(k.price)}</div>` : '') +
+    (g != null ? `<div class="kopfzeile"><span>${plusMinus(g)}</span><span class="${g < 0 ? 'minus' : 'plus'}">${k.buyPrice ? (g < 0 ? '−' : '+') + pz(Math.abs(g / k.buyPrice * 100)) : ''}</span></div>` +
+      `<div class="klein">${k.buyPrice ? 'Bezahlt ' + eur(k.buyPrice) : 'Geschenkt'}${k.buyDate ? ' am ' + deDatum(k.buyDate) : ''} · heute ${eur(k.price)}</div>` : '') +
     `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
-    `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${k.buyPrice ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
+    `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${hatKauf(k) ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
     `<button class="zweit" id="kspeichern">Kauf speichern</button></div>`;
 }
 
@@ -310,7 +312,7 @@ function preisKurve(k, cm) {
       inhalt = `<div class="kopfzeile"><span>${eur(werte[werte.length - 1])}</span><span class="${diff < 0 ? 'runter' : ''}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))} (${diff >= 0 ? '+' : '−'}${Math.abs(proz).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></div>` +
         `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Preisverlauf ${spanne}: von ${eur(werte[0])} auf ${eur(werte[werte.length - 1])}" data-punkte='${esc(JSON.stringify(p))}'>` +
         `<line x1="0" x2="${W}" y1="${Y(hi)}" y2="${Y(hi)}" class="gitter"/><line x1="0" x2="${W}" y1="${Y(lo)}" y2="${Y(lo)}" class="gitter"/>` +
-        (k.buyPrice >= lo && k.buyPrice <= hi ? `<line x1="0" x2="${W}" y1="${Y(k.buyPrice)}" y2="${Y(k.buyPrice)}" class="kauflinie"/>` : '') +
+        (hatKauf(k) && k.buyPrice >= lo && k.buyPrice <= hi ? `<line x1="0" x2="${W}" y1="${Y(k.buyPrice)}" y2="${Y(k.buyPrice)}" class="kauflinie"/>` : '') +
         `<polygon points="0,${H} ${linie} ${W},${H}" class="flaeche"/><polyline points="${linie}" class="kurve"/>` +
         `<line class="zeiger" y1="0" y2="${H}" hidden/></svg>` +
         `<div class="achse"><span>${deDatum(p[0][0])}</span><span class="wert" aria-live="polite">hoch ${eur(Math.max(...werte))} · tief ${eur(Math.min(...werte))}</span><span>${deDatum(p[p.length - 1][0])}</span></div>`;
