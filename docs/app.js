@@ -266,8 +266,7 @@ function zeichneDetail() {
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
     '</div>' +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
-    (k.link ? `<a href="${esc(k.link)}" target="_blank" rel="noopener">Auf Limitless ansehen</a>` : '') +
-    `<a href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(k.name)}" target="_blank" rel="noopener">Auf Cardmarket suchen</a></div>`;
+    `<a href="${esc(cmLink(k))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>Deutschland · Deutsch · ab Excellent</small></a></div>`;
 }
 
 function kaufBox(k) {
@@ -278,6 +277,14 @@ function kaufBox(k) {
     `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
     `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${hatKauf(k) ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
     `<button class="zweit" id="kspeichern">Kauf speichern</button></div>`;
+}
+
+// Cardmarket-Seite der Karte (Spalte H) mit Filtern: Verkäufer aus Deutschland (7), deutsche Karte (3), mindestens Excellent (3).
+// Ohne eigenen Link: Suche nach dem Namen.
+function cmLink(k) {
+  const u = String(k.link || '');
+  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=' + encodeURIComponent(k.name);
+  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=3&minCondition=3';
 }
 
 // ---------- Preisverlauf ----------

@@ -117,3 +117,4 @@ header .row select { font-size:15px; padding:7px 6px; }
 .kauf .zweit { font-size:20px; }
 .kauf .klein { font-size:17px; }
 .kauflinie { stroke:var(--plus); stroke-width:2; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }
+.links a small { display:block; font-size:15px; color:var(--muted); }

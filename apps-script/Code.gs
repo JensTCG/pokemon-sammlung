@@ -1,6 +1,6 @@
 // Pokémon-Sammlung: Preise von TCGdex (Cardmarket-Trend in EUR) + private Web-App.
 // Spalten je Blatt: A In Besitz | B Releasedatum | C Name | D Set Code | E Kartennummer
-//                   F Reverse Holo | G Aktueller Preis | H Link | I TCGdex-ID | J Bild
+//                   F Reverse Holo | G Aktueller Preis | H Cardmarket-Link | I TCGdex-ID | J Bild
 //                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein)
 
 const SHEETS = ['Einzelkarten', 'Hundekarten', 'Jens', 'Morpeko'];
