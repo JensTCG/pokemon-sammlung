@@ -233,6 +233,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (d.add) { try { return json_({ ok: true, row: fuegeHinzu_(d.add) }); } catch (err) { return json_({ ok: false, error: err.message }); } }
     if (blaetter_().indexOf(d.sheet) < 0 || !Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });
     const sh = SpreadsheetApp.getActive().getSheetByName(d.sheet);
     const r = sh.getRange(d.row, 1, 1, 6).getValues()[0];
@@ -249,14 +250,42 @@ function doPost(e) {
         .setValues([[kauf[0] ? new Date(j, m - 1, t) : '', kauf[1]]]);
     }
     if (d.extra) {
-      if (sh.getMaxColumns() < 14) sh.insertColumnsAfter(sh.getMaxColumns(), 14 - sh.getMaxColumns());
-      if (!sh.getRange(1, 13).getValue()) sh.getRange(1, 13, 1, 2).setValues([['Signiert', 'Gealtert']]);
+      spaltenMN_(sh);
       sh.getRange(d.row, 13, 1, 2).setValues([[d.extra.signed === true ? 'Ja' : '', d.extra.altered === true ? 'Ja' : '']]);
     }
     return json_({ ok: true });
   } finally {
     lock.releaseLock();
   }
+}
+
+// Spalten M/N (Signiert/Gealtert) anlegen, falls das Blatt sie noch nicht hat
+function spaltenMN_(sh) {
+  if (sh.getMaxColumns() < 14) sh.insertColumnsAfter(sh.getMaxColumns(), 14 - sh.getMaxColumns());
+  if (!sh.getRange(1, 13).getValue()) sh.getRange(1, 13, 1, 2).setValues([['Signiert', 'Gealtert']]);
+}
+
+// Text aus der App: gekürzt, und nichts, was Google als Formel liest
+const text_ = (v, max = 200) => { const s = String(v == null ? '' : v).trim().slice(0, max); return /^[=+\-@]/.test(s) ? "'" + s : s; };
+
+// Gescannte Karte als neue Zeile ans Blatt hängen (In Besitz = Ja). Gibt die Zeilennummer zurück.
+function fuegeHinzu_(a) {
+  if (!a || blaetter_().indexOf(a.sheet) < 0) throw new Error('Unbekanntes Blatt');
+  const name = text_(a.name);
+  if (!name) throw new Error('Name fehlt');
+  const kauf = pruefeKauf_({ date: a.buyDate, price: a.buyPrice });
+  const tag = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return ''; const [j, m, t] = d.split('-').map(Number); return new Date(j, m - 1, t); };
+  const url = u => /^https:\/\/[^\s"<>]+$/.test(String(u || '')) ? String(u).slice(0, 500) : '';
+  const preis = typeof a.price === 'number' && a.price > 0 && a.price < 1e6 ? Math.round(a.price * 100) / 100 : '';
+  const sh = SpreadsheetApp.getActive().getSheetByName(a.sheet);
+  spaltenMN_(sh);
+  const row = sh.getLastRow() + 1;
+  sh.getRange(row, 1, 1, 14).setValues([['Ja', tag(a.date), name, text_(a.code, 20), text_(a.num, 20), a.rh === true ? 'Ja' : '', preis,
+    url(a.link), text_(a.id, 60), url(a.img), tag(kauf[0]), kauf[1], a.signed === true ? 'Ja' : '', a.altered === true ? 'Ja' : '']]);
+  sh.getRange(row, 2).setNumberFormat('dd.MM.yyyy');
+  sh.getRange(row, 7).setNumberFormat('#,##0.00 €');
+  sh.getRange(row, 11, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']]);
+  return row;
 }
 
 const UNBEKANNT = 'unbekannt'; // Kaufpreis: habe ich, aber Preis weiß ich nicht mehr
@@ -388,5 +417,6 @@ function selfTest() {
     'https://www.cardmarket.com/de/Magic/Products?idProduct=607635', 'Cardmarket-Link Magic');
   eq(cmMagicLink('https://www.cardmarket.com/en/Magic/Products/Search?referrer=scryfall&searchString=Ponder'),
     'https://www.cardmarket.com/de/Magic/Products/Search?searchString=Ponder', 'Cardmarket-Suche Magic');
+  eq([text_('=IMPORTXML(1)'), text_(' Island '), text_('-5')], ["'=IMPORTXML(1)", 'Island', "'-5"], 'Text ohne Formel');
   Logger.log('Selbsttest ok');
 }

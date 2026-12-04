@@ -299,7 +299,7 @@ function zeichneDetail() {
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
     '</div>' +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
-    `<a href="${esc(cmLink(k))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>Deutschland · Deutsch · ab Excellent</small></a></div>`;
+    `<a href="${esc(cmLink(k))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>${esc(cmInfo(k))}</small></a></div>`;
 }
 
 function kaufBox(k) {
@@ -319,11 +319,21 @@ function kaufBox(k) {
 
 // Cardmarket-Seite der Karte (Spalte H) mit Filtern: Verkäufer aus Deutschland (7), deutsche Karte (3), mindestens Zustand z (3 = Excellent).
 // Ohne eigenen Link: Suche nach dem Namen.
-function cmLink(k, z = 3) {
-  const u = String(k.link || '');
-  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/' + (k.game === 'magic' ? 'Magic' : 'Pokemon') + '/Products/Search?searchString=' + encodeURIComponent(k.name);
-  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=3&minCondition=' + z;
+// Pokémon: deutsche Karte (3), ab Excellent (3). Magic: englische Karte (1), ab Near Mint (2), dazu Foil/Signiert/Gealtert wie die eigene Karte.
+// Zustand: 2 = Near Mint, 3 = Excellent, … (Cardmarket „minCondition“ = mindestens dieser Zustand)
+const cmStandard = k => k.game === 'magic' ? 2 : 3;
+function cmLink(k, z = cmStandard(k)) {
+  const u = String(k.link || ''), magic = k.game === 'magic';
+  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/' + (magic ? 'Magic' : 'Pokemon') + '/Products/Search?searchString=' + encodeURIComponent(k.name);
+  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=' + (magic ? 1 : 3) + '&minCondition=' + z +
+    (magic && k.rh ? '&isFoil=Y' : '') + (k.signed ? '&isSigned=Y' : '') + (k.altered ? '&isAltered=Y' : '');
 }
+// Kleingedrucktes unter dem Cardmarket-Knopf
+const cmInfo = (k, z = cmStandard(k)) => ['Deutschland', k.game === 'magic' ? 'Englisch' : 'Deutsch', 'ab ' + ZUSTAENDE.find(x => x[0] === z)[2],
+  k.game === 'magic' && k.rh && 'Foil', k.signed && 'Signiert', k.altered && 'Gealtert'].filter(Boolean).join(' · ');
+[[{ game: 'magic', link: 'https://www.cardmarket.com/de/Magic/Products/Singles/X/Y', rh: true, signed: true }, 'https://www.cardmarket.com/de/Magic/Products/Singles/X/Y?sellerCountry=7&language=1&minCondition=2&isFoil=Y&isSigned=Y'],
+ [{ game: 'pokemon', link: 'https://www.cardmarket.com/de/Pokemon/Products/Singles/X/Y?x=1', rh: true }, 'https://www.cardmarket.com/de/Pokemon/Products/Singles/X/Y?x=1&sellerCountry=7&language=3&minCondition=3']]
+  .forEach(([k, soll]) => console.assert(cmLink(k) === soll, 'cmLink', cmLink(k)));
 
 // ---------- Karte scannen ----------
 // Foto → Texterkennung im Handy (Tesseract, das Foto wird nicht hochgeladen) → Nummer unten auf der Karte → deutsche Karte bei TCGdex.
@@ -341,7 +351,7 @@ const scry = pfad => fetch('https://api.scryfall.com/' + pfad, { signal: AbortSi
 function magicKarte(c) {
   const u = c.image_uris || c.card_faces?.[0]?.image_uris || {}, p = c.prices || {};
   return {
-    magic: true, id: c.set + '/' + c.collector_number, name: c.name, localId: c.collector_number, set: { name: c.set_name },
+    magic: true, id: c.set + '/' + c.collector_number, name: c.name, date: c.released_at, finishes: c.finishes || [], localId: c.collector_number, set: { name: c.set_name },
     rarity: c.rarity, illustrator: c.artist, bild: u.normal || '', pricing: { cardmarket: { trend: +p.eur, 'trend-holo': +p.eur_foil } },
     link: String(c.purchase_uris?.cardmarket || '').replace(/[?&](referrer|utm_\w+)=[^&]*/g, '').replace(/^([^?]*)&/, '$1?').replace('cardmarket.com/en/', 'cardmarket.com/de/'),
   };
@@ -523,20 +533,24 @@ async function zeigeKarte(id) {
     const [set, nr] = id.split('/'), m = await scry('cards/' + encodeURIComponent(set) + '/' + encodeURIComponent(nr));
     if (offen !== s) return;
     if (!m) return zeigeAuswahl(s.liste, 'Karte konnte nicht geladen werden (offline?).');
-    s.karte = { c: magicKarte(m), en: m.name };
+    s.karte = { c: magicKarte(m), en: m.name }; s.neu = null;
     return zeichneScan();
   }
   const [c, en] = await Promise.all([tcg('de/cards/' + encodeURIComponent(id)), tcg('en/cards/' + encodeURIComponent(id))]);
   if (offen !== s) return;
   if (!c) return zeigeAuswahl(s.liste, 'Karte konnte nicht geladen werden (offline?).');
   if (!c.image && en?.image) c.image = en.image; // ältere deutsche Karten haben bei TCGdex oft kein Bild
-  s.karte = { c, en: en?.name };
+  s.karte = { c, en: en?.name }; s.neu = null;
   zeichneScan();
 }
 
 function zeichneScan() {
   const { c, en } = scan.karte, cm = c.pricing?.cardmarket || {}, z = ZUSTAENDE.find(x => x[0] === scan.zustand);
   const meine = karten.find(k => k.id === c.id);
+  const game = c.magic ? 'magic' : 'pokemon', n = scan.neu;
+  // Cardmarket-Link: bei offener Abfrage mit den gewählten Angaben (Foil/Signiert/Gealtert), sonst wie die eigene Karte
+  const ziel = Object.assign({ name: en || c.name, game, link: c.link }, meine ? { link: meine.link || c.link, rh: meine.rh, signed: meine.signed, altered: meine.altered } : {},
+    n ? { rh: n.rh, signed: n.signed, altered: n.altered } : {});
   const zeilen = [
     ['Set', c.set?.name],
     ['Nummer', c.localId + (c.set?.cardCount?.official ? '/' + c.set.cardCount.official : '')],
@@ -552,14 +566,68 @@ function zeichneScan() {
     (preise.length ? `<div class="kopfzeile"><span>${eur(preise[0][1])}</span><span>${esc(preise[0][0])}</span></div>` +
       '<div class="schnitt">' + preise.slice(1).map(x => `<span class="nw">${esc(x[0])} <b>${eur(x[1])}</b></span>`).join(' · ') + '</div>'
       : '<p class="klein">Kein Preis bekannt.</p>') +
-    '<p class="klein">Durchschnitt über alle Sprachen. Was die deutsche Karte im gewählten Zustand kostet, zeigt Cardmarket.</p>' +
+    `<p class="klein">Durchschnitt über alle Sprachen. Was die ${c.magic ? 'englische' : 'deutsche'} Karte im gewählten Zustand kostet, zeigt Cardmarket.</p>` +
     '<div class="ktitel">Zustand</div><div class="row zustand">' + ZUSTAENDE.map(x =>
       `<button class="chip${x[0] === scan.zustand ? ' on' : ''}" data-zustand="${x[0]}" aria-label="${x[2]}">${x[1]}</button>`).join('') + '</div></div>' +
     '<div class="links">' +
-    `<a href="${esc(cmLink(meine || { name: en || c.name, game: c.magic ? 'magic' : 'pokemon', link: c.link }, z[0]))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>Deutschland · Deutsch · ab ${z[2]}</small></a></div>` +
-    (meine ? `<button class="zweit" id="meine">In meiner Sammlung (${esc(meine.sheet)})${meine.owned ? ' ✓' : ''}</button>` : '') +
+    `<a href="${esc(cmLink(ziel, z[0]))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>${esc(cmInfo(ziel, z[0]))}</small></a></div>` +
+    neuBox(c) +
+    (meine ? `<button class="zweit" id="meine">In meiner Sammlung (${esc(meine.sheet.replace(/^(Pokémon|Magic)\s+/, ''))})${meine.owned ? ' ✓' : ''}</button>` : '') +
     (scan.liste.length > 1 ? '<button class="zweit" id="falsch">Falsche Karte? Andere Vorschläge</button>' : '<button class="zweit" id="falsch">Falsche Karte? Von Hand suchen</button>') +
     '<button class="haupt" id="nochmal">Nächste Karte scannen</button>';
+}
+
+// ---------- Gescannte Karte zur Sammlung hinzufügen ----------
+// Erst Knopf, dann Abfrage: Blatt, Foil/Reverse Holo, bei Magic Signiert/Gealtert, Kauf (leer = Preis unbekannt).
+const heuteIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function neuBox(c) {
+  const n = scan.neu;
+  if (!n) return `<button class="haupt" id="hinzu">Zur Sammlung hinzufügen</button>`;
+  const game = c.magic ? 'magic' : 'pokemon';
+  const blaetterSpiel = [...new Set(karten.filter(k => k.game === game).map(k => k.sheet))];
+  if (!blaetterSpiel.length) blaetterSpiel.push(c.magic ? 'Magic' : 'Pokémon Einzelkarten');
+  if (!blaetterSpiel.includes(n.sheet)) n.sheet = blaetterSpiel[0];
+  const schalter = [['rh', c.magic ? 'Foil' : 'Reverse Holo'], ...(c.magic ? [['signed', 'Signiert'], ['altered', 'Gealtert']] : [])];
+  return '<div class="kurvebox kauf neu"><div class="ktitel">Zur Sammlung hinzufügen</div>' +
+    (blaetterSpiel.length > 1 ? '<div class="klein">In welche Reihe?</div><div class="row zustand">' + blaetterSpiel.map(b =>
+      `<button class="chip${b === n.sheet ? ' on' : ''}" data-neublatt="${esc(b)}">${esc(b.replace(/^(Pokémon|Magic)\s+/, ''))}</button>`).join('') + '</div>' : '') +
+    '<div class="klein">Was trifft zu? (antippen = ja)</div><div class="row zustand">' + schalter.map(([f, name]) =>
+      `<button class="chip${n[f] ? ' on' : ''}" data-neu="${f}" aria-pressed="${!!n[f]}">${name}</button>`).join('') + '</div>' +
+    `<div class="row"><label>Kaufdatum<input type="date" id="ndatum" value="${esc(n.datum)}"></label>` +
+    `<label>Kaufpreis (€)<input id="npreis" inputmode="decimal" placeholder="leer = unbekannt" value="${esc(n.preis)}"></label></div>` +
+    '<button class="haupt" id="hinzufuegen">Hinzufügen</button><button class="zweit" id="hinzu-ab">Abbrechen</button></div>';
+}
+// Eingaben merken, bevor die Ansicht neu gezeichnet wird
+function merkeNeu() { if (scan?.neu && $('#ndatum')) { scan.neu.datum = $('#ndatum').value; scan.neu.preis = $('#npreis').value; } }
+
+async function hinzufuegen() {
+  merkeNeu();
+  const s = scan, { c } = s.karte, n = s.neu;
+  const roh = n.preis.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  const preis = roh === '' ? UNBEKANNT : Number(roh);
+  if (preis !== UNBEKANNT && !(preis >= 0 && preis < 1e6)) return alert('Bitte einen Preis wie 12,50 eingeben (oder leer lassen).');
+  if (!cfg) return alert('Erst mit der Tabelle verbinden.');
+  $('#hinzufuegen').disabled = true; $('#hinzufuegen').textContent = 'Speichere …';
+  let code = c.id.split('/')[0].toUpperCase(), date = c.date;
+  if (!c.magic) { const set = await tcg('de/sets/' + c.set?.id); code = set?.abbreviation?.official || String(c.set?.id || '').toUpperCase(); date = set?.releaseDate; }
+  const cm = c.pricing?.cardmarket || {};
+  const add = {
+    sheet: n.sheet, id: c.id, name: c.name, code, num: c.localId, rh: !!n.rh, signed: !!n.signed, altered: !!n.altered, date: date || '',
+    img: kartenBild(c, 'high'), link: c.link || '', price: (n.rh ? cm['trend-holo'] : cm.trend) || '',
+    buyDate: n.datum || '', buyPrice: preis === UNBEKANNT ? UNBEKANNT : Math.round(preis * 100) / 100,
+  };
+  try {
+    const d = await holeJson(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, add }) });
+    if (!d.ok) throw new Error(d.error);
+    await laden();
+    const k = karten.find(x => x.sheet === add.sheet && x.row === d.row);
+    meldung('Zur Sammlung hinzugefügt ✓');
+    render();
+    if (offen === s && k) { blaettern = [k]; zeigeDetail(k); }
+  } catch (e) {
+    if (offen === s) { $('#hinzufuegen').disabled = false; $('#hinzufuegen').textContent = 'Hinzufügen'; }
+    alert('Nicht gespeichert: ' + e.message);
+  }
 }
 
 // ---------- Preisverlauf ----------
@@ -644,6 +712,8 @@ document.addEventListener('click', async e => {
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
   if (t.dataset.merkmal) { const m = offen; m[t.dataset.merkmal] = !m[t.dataset.merkmal]; return vormerken(m, null, { signed: !!m.signed, altered: !!m.altered }); }
+  if (t.dataset.neu) { merkeNeu(); scan.neu[t.dataset.neu] = !scan.neu[t.dataset.neu]; return zeichneScan(); }
+  if (t.dataset.neublatt) { merkeNeu(); scan.neu.sheet = t.dataset.neublatt; return zeichneScan(); }
   if (t.dataset.zustand) { scan.zustand = +t.dataset.zustand; return zeichneScan(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
@@ -651,6 +721,15 @@ document.addEventListener('click', async e => {
     case 'kunbekannt': return kaufen(true);
     case 'start': if (history.state?.liste) return history.back(); ansicht = 'start'; return render();
     case 'scan': case 'nochmal': return $('#foto').click();
+    case 'hinzu': {
+      // Karten, die es nur als Foil gibt, sind gleich als Foil vorgewählt
+      const c = scan.karte.c;
+      scan.neu = { sheet: st.spiel === (c.magic ? 'magic' : 'pokemon') && st.blatt !== 'Alle' ? st.blatt : '', rh: !!c.magic && c.finishes?.length === 1 && c.finishes[0] === 'foil',
+        signed: false, altered: false, datum: heuteIso(), preis: '' };
+      zeichneScan(); return $('.neu')?.scrollIntoView({ behavior: 'smooth' });
+    }
+    case 'hinzu-ab': scan.neu = null; return zeichneScan();
+    case 'hinzufuegen': return hinzufuegen();
     case 'falsch': return zeigeAuswahl(scan.liste.length > 1 ? scan.liste : [], scan.liste.length > 1 ? 'Welche ist es? Tipp sie an.' : 'Such die Karte von Hand:');
     case 'meine': { const m = karten.find(x => x.id === scan.karte.c.id); blaettern = [m]; return zeigeDetail(m); }
     case 'zurueck': return history.back();
