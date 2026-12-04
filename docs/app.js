@@ -326,7 +326,47 @@ let scan = null;   // { scan: true, zustand, liste, karte } – steht beim Scann
 let alleSets;      // TCGdex-Setliste, einmal geladen
 const tcg = pfad => fetch('https://api.tcgdex.net/v2/' + pfad, { signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.json() : null).catch(() => null);
 const flach = s => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
-const kartenBild = (c, g = 'low') => c.image ? c.image + '/' + g + '.webp' : '';
+const kartenBild = (c, g = 'low') => c.bild || (c.image ? c.image + '/' + g + '.webp' : '');
+
+// ---------- Magic scannen (Scryfall) ----------
+const scry = pfad => fetch('https://api.scryfall.com/' + pfad, { signal: AbortSignal.timeout(15000), headers: { Accept: 'application/json' } })
+  .then(r => r.ok ? r.json() : null).catch(() => null);
+// Scryfall-Karte in die Form bringen, die Auswahl und Kartenansicht beim Scannen erwarten (wie TCGdex)
+function magicKarte(c) {
+  const u = c.image_uris || c.card_faces?.[0]?.image_uris || {}, p = c.prices || {};
+  return {
+    magic: true, id: c.set + '/' + c.collector_number, name: c.name, localId: c.collector_number, set: { name: c.set_name },
+    rarity: c.rarity, illustrator: c.artist, bild: u.normal || '', pricing: { cardmarket: { trend: +p.eur, 'trend-holo': +p.eur_foil } },
+    link: String(c.purchase_uris?.cardmarket || '').replace(/[?&](referrer|utm_\w+)=[^&]*/g, '').replace(/^([^?]*)&/, '$1?').replace('cardmarket.com/en/', 'cardmarket.com/de/'),
+  };
+}
+// Unten links auf neueren Magic-Karten: „R 2144“ bzw. „0058 R“ und darunter „SLD • EN“. Oben steht der Name.
+function leseMagic(text) {
+  const t = String(text).toUpperCase(), nrs = new Set();
+  const set = (t.match(/\b([A-Z0-9]{3,5})\s*[^A-Z0-9\s]{1,2}\s*(EN|DE|FR|IT|ES|JA|JP|PT|RU|KO|PH)\b/) || [])[1];
+  for (const m of t.matchAll(/\b[CURMLSTP]\s+(\d{1,4})\b/g)) nrs.add(String(+m[1]));
+  for (const m of t.matchAll(/\b(\d{1,4})(?:\s*\/\s*\d{1,4})?\s+[CURMLSTP]\b/g)) nrs.add(String(+m[1]));
+  const namen = String(text).split('\n').map(z => z.replace(/[^A-Za-zÀ-ÿ' ,-]/g, '').trim()).filter(z => z.replace(/[^A-Za-z]/g, '').length >= 4).slice(0, 3);
+  return { set, nrs: [...nrs].filter(n => +n > 0), namen };
+}
+[['R 2144\nSLD • EN ~ KELOGSLOOPS', 'sld 2144'], ['0058 R\nNEO * EN', 'neo 58'], ['058/302 R\nNEO . EN', 'neo 58'], ['Glurak 4/102', ' ']]
+  .forEach(([t, soll]) => { const m = leseMagic(t); console.assert((m.set || '').toLowerCase() + ' ' + m.nrs.join() === soll, 'leseMagic', t, m); });
+
+// Bis zu 5 Drucke: erst Set + Nummer, sonst über den Namen (Scryfall verzeiht Lesefehler) alle Drucke, passende Set/Nummer zuerst.
+async function vorschlaegeMagic(mg) {
+  let liste = [];
+  if (mg.set) liste = (await Promise.all(mg.nrs.map(nr => scry('cards/' + mg.set.toLowerCase() + '/' + nr)))).filter(Boolean);
+  if (!liste.length) for (const nm of mg.namen) {
+    const c = await scry('cards/named?fuzzy=' + encodeURIComponent(nm));
+    if (!c) continue;
+    liste = (await scry('cards/search?unique=prints&q=' + encodeURIComponent('!"' + c.name + '"')))?.data || [c];
+    break;
+  }
+  const punkte = c => (mg.set && c.set === mg.set.toLowerCase() ? 2 : 0) + (mg.nrs.includes(String(parseInt(c.collector_number))) ? 2 : 0);
+  liste = liste.map(c => Object.assign(magicKarte(c), { punkte: punkte(c) })).sort((a, b) => b.punkte - a.punkte).slice(0, 5);
+  scan.sicher = liste.length === 1 || (liste.length > 1 && liste[0].punkte > liste[1].punkte);
+  return liste;
+}
 
 // Aus dem erkannten Text mögliche Nummern: Set-Kürzel + Nummer/Gesamtzahl („TEF DE 201/162“, „4/102“) oder Promo („SVP 123“, „SWSH287“).
 // Der schräge Strich wird oft als 7 oder 1 gelesen oder verschluckt („2017162“, „201762“, „201162“): dann alle Deutungen liefern, die TCGdex-Suche siebt aus.
@@ -385,6 +425,7 @@ async function scanne(datei) {
   const s = oeffneScan();
   $('#dbody').innerHTML = '<p class="klein">Lese die Karte … (beim ersten Mal lädt die Texterkennung, das dauert etwas)</p>';
   let text = '', n = [];
+  s.magic = ansicht === 'liste' && st.spiel === 'magic';
   try {
     const bild = await createImageBitmap(datei), w = await texterkennung();
     // ganzes Foto, dann vergrößert das untere Drittel und die Ecke unten links (dort steht die Nummer; Modus 6 = ein Textblock)
@@ -392,6 +433,7 @@ async function scanne(datei) {
       await w.setParameters({ tessedit_pageseg_mode: modus });
       text += '\n' + (await w.recognize(leinwand(bild, oben, breite))).data.text;
       n = leseNummer(text);
+      if (s.magic) continue; // bei Magic alle drei Ausschnitte lesen: Name oben, Set/Nummer unten links
       if (n.length && !n[0].promo && text.includes('/' + n[0].gesamt) || n[0]?.promo) break;
     }
   } catch (e) {
@@ -399,10 +441,24 @@ async function scanne(datei) {
     return;
   }
   if (offen !== s) return;
+  const mg = leseMagic(text);
+  if (!s.magic && mg.set && (!n.length || mg.nrs.length)) s.magic = true; // außerhalb von Magic gescannt, sieht aber nach Magic aus
+  if (s.magic) {
+    $('#dbody').innerHTML = '<p class="klein">Suche die Karte …</p>';
+    s.liste = await vorschlaegeMagic(mg);
+    if (offen !== s) return;
+    if (s.sicher) return zeigeKarte(s.liste[0].id);
+    return zeigeAuswahl(s.liste, s.liste.length ? 'Welche ist es? Tipp sie an.' : 'Karte nicht erkannt. Such von Hand:');
+  }
   if (!n.length) return zeigeAuswahl([], 'Nummer nicht lesbar. Tipp: Karte nah und scharf fotografieren, ohne Spiegelung. Oder such von Hand:');
   $('#dbody').innerHTML = '<p class="klein">Suche die Karte …</p>';
   s.liste = await vorschlaege(n, text);
   if (offen !== s) return;
+  if (!s.liste.length && !(ansicht === 'liste' && st.spiel === 'pokemon')) { // kein Pokémon gefunden: vielleicht eine ältere Magic-Karte („058/302 R“)
+    const ml = await vorschlaegeMagic(mg);
+    if (offen !== s) return;
+    if (ml.length) { s.magic = true; s.liste = ml; if (s.sicher) return zeigeKarte(ml[0].id); return zeigeAuswahl(ml, 'Welche ist es? Tipp sie an.'); }
+  }
   if (s.sicher) return zeigeKarte(s.liste[0].id);
   zeigeAuswahl(s.liste, s.liste.length ? 'Welche ist es? Tipp sie an.' : 'Keine passende Karte gefunden (gelesen: ' + n.map(x => x.promo || x.nr + '/' + x.gesamt).join(', ') + '). Such von Hand:');
 }
@@ -429,7 +485,13 @@ async function vorschlaege(nummern, text) {
 async function sucheHand(q) {
   const s = scan, n = leseNummer(q);
   $('#dbody').innerHTML = '<p class="klein">Suche …</p>';
-  if (n.length) s.liste = await vorschlaege(n, q);
+  if (s.magic) {
+    // „SLD 2144“ = Set + Nummer, sonst Name, optional mit Nummer („Island 2144“)
+    const sn = q.trim().match(/^([a-z0-9]{3,5})\s+(\d{1,4}\w?)$/i), m = q.trim().match(/^(.+?)(?:\s+(\d{1,4}))?$/);
+    const treffer = sn ? [await scry('cards/' + sn[1].toLowerCase() + '/' + sn[2])].filter(Boolean)
+      : (await scry('cards/search?unique=prints&q=' + encodeURIComponent(m[1] + (m[2] ? ' cn:' + m[2] : ''))))?.data || [];
+    s.liste = treffer.slice(0, 5).map(magicKarte);
+  } else if (n.length) s.liste = await vorschlaege(n, q);
   else {
     const m = q.trim().match(/^(.+?)(?:\s+(\d{1,3}))?$/);
     const treffer = m ? await tcg('de/cards?name=' + encodeURIComponent(m[1])) || [] : [];
@@ -444,13 +506,20 @@ function zeigeAuswahl(liste, hinweis, q = '') {
     (liste.length ? '<div class="grid wahl">' + liste.map(c =>
       `<button class="c" data-scan="${esc(c.id)}"><div class="pic">${kartenBild(c) ? `<img src="${esc(kartenBild(c))}" alt="${esc(c.name)}">` : `<div class="ph">${esc(c.name)}</div>`}</div>` +
       `<div class="t">${esc(c.name)}</div><div class="s"><span>${esc(c.set?.name || '')} ${esc(c.localId)}</span></div></button>`).join('') + '</div>' : '') +
-    `<form id="sform" class="suche"><input id="sname" value="${esc(q)}" placeholder="Name oder Nummer, z. B. Glurak 4" aria-label="Karte suchen" autocomplete="off">` +
+    `<form id="sform" class="suche"><input id="sname" value="${esc(q)}" placeholder="${scan?.magic ? 'Name oder Set + Nummer, z. B. SLD 2144' : 'Name oder Nummer, z. B. Glurak 4'}" aria-label="Karte suchen" autocomplete="off">` +
     '<button class="chip">Suchen</button></form><button class="zweit" id="nochmal">Neu scannen</button>';
 }
 
 async function zeigeKarte(id) {
   const s = scan;
   $('#dbody').innerHTML = '<p class="klein">Lade Karte …</p>';
+  if (s.magic) {
+    const [set, nr] = id.split('/'), m = await scry('cards/' + encodeURIComponent(set) + '/' + encodeURIComponent(nr));
+    if (offen !== s) return;
+    if (!m) return zeigeAuswahl(s.liste, 'Karte konnte nicht geladen werden (offline?).');
+    s.karte = { c: magicKarte(m), en: m.name };
+    return zeichneScan();
+  }
   const [c, en] = await Promise.all([tcg('de/cards/' + encodeURIComponent(id)), tcg('en/cards/' + encodeURIComponent(id))]);
   if (offen !== s) return;
   if (!c) return zeigeAuswahl(s.liste, 'Karte konnte nicht geladen werden (offline?).');
@@ -468,7 +537,7 @@ function zeichneScan() {
     ['Seltenheit', c.rarity],
     ['Illustration', c.illustrator],
   ].filter(x => x[1]);
-  const preise = [['Trend', cm.trend], ['Trend Reverse Holo', cm['trend-holo']], ['Ø 1 Tag', cm.avg1], ['Ø 7 Tage', cm.avg7], ['Ø 30 Tage', cm.avg30]].filter(x => x[1] > 0);
+  const preise = [['Trend', cm.trend], [c.magic ? 'Trend Foil' : 'Trend Reverse Holo', cm['trend-holo']], ['Ø 1 Tag', cm.avg1], ['Ø 7 Tage', cm.avg7], ['Ø 30 Tage', cm.avg30]].filter(x => x[1] > 0);
   $('#dtitel').textContent = c.name;
   $('#dbody').innerHTML =
     `<div class="bigwrap">${kartenBild(c) ? `<img class="big" src="${esc(kartenBild(c, 'high'))}" alt="${esc(c.name)}">` : '<div class="big bigph">Kein Bild</div>'}</div>` +
@@ -481,7 +550,7 @@ function zeichneScan() {
     '<div class="ktitel">Zustand</div><div class="row zustand">' + ZUSTAENDE.map(x =>
       `<button class="chip${x[0] === scan.zustand ? ' on' : ''}" data-zustand="${x[0]}" aria-label="${x[2]}">${x[1]}</button>`).join('') + '</div></div>' +
     '<div class="links">' +
-    `<a href="${esc(cmLink(meine || { name: en || c.name }, z[0]))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>Deutschland · Deutsch · ab ${z[2]}</small></a></div>` +
+    `<a href="${esc(cmLink(meine || { name: en || c.name, game: c.magic ? 'magic' : 'pokemon', link: c.link }, z[0]))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>Deutschland · Deutsch · ab ${z[2]}</small></a></div>` +
     (meine ? `<button class="zweit" id="meine">In meiner Sammlung (${esc(meine.sheet)})${meine.owned ? ' ✓' : ''}</button>` : '') +
     (scan.liste.length > 1 ? '<button class="zweit" id="falsch">Falsche Karte? Andere Vorschläge</button>' : '<button class="zweit" id="falsch">Falsche Karte? Von Hand suchen</button>') +
     '<button class="haupt" id="nochmal">Nächste Karte scannen</button>';
