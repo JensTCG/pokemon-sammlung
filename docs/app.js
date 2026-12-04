@@ -38,6 +38,7 @@ let st = Object.assign({ blatt: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, le
 if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
 let ansicht = cfg ? 'start' : 'setup'; // start = Auswahl Pokémon/Magic + Gesamtstatistik
 const SPIELE = { pokemon: 'Pokémon', magic: 'Magic' };
+const besonders = k => [k.signed && 'Signiert', k.altered && 'Gealtert'].filter(Boolean).join(' · ');
 const varName = k => k.game === 'magic' ? 'Foil' : 'Reverse Holo';
 let offen = null;
 const info = {};                       // Zusatzinfos von TCGdex/Scryfall je Karte
@@ -85,7 +86,7 @@ async function laden(c = cfg) {
   karten = d.cards;
   nummerieren();
   // noch nicht gesendete Änderungen wieder drüberlegen, sonst springen sie kurz zurück
-  warte.forEach(w => { const k = finde(w); if (k) { k.owned = w.owned; if (w.buy) { k.buyDate = w.buy.date; k.buyPrice = w.buy.price === '' ? null : w.buy.price; } } });
+  warte.forEach(w => { const k = finde(w); if (k) { k.owned = w.owned; if (w.buy) { k.buyDate = w.buy.date; k.buyPrice = w.buy.price === '' ? null : w.buy.price; } if (w.extra) { k.signed = w.extra.signed; k.altered = w.extra.altered; } } });
   merke('karten', karten);
 }
 
@@ -139,11 +140,11 @@ function bilderVorladen() {
 }
 
 // Nur der letzte Stand zählt; noch nicht gesendete Kaufdaten bleiben dabei erhalten.
-function vormerken(k, buy) {
+function vormerken(k, buy, extra) {
   merke('karten', karten);
   const alt = warte.find(w => schluessel(w) === schluessel(k));
   warte = warte.filter(w => w !== alt);
-  warte.push({ sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh }, buy: buy || alt?.buy });
+  warte.push({ sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh }, buy: buy || alt?.buy, extra: extra || alt?.extra });
   merke('warte', warte);
   render();
   if (offen === k) zeichneDetail();
@@ -229,6 +230,7 @@ function render() {
     `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
     (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
     (k.rh ? `<span class="rh">${k.game === 'magic' ? 'Foil' : 'RH'}</span>` : '') +
+    (besonders(k) ? `<span class="rh sig">${besonders(k)}</span>` : '') +
     '</div>' +
     `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${gewinn(k) != null ? plusMinus(gewinn(k)) : k.price ? eur(k.price) : ''}</span></div></div>`
   ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
@@ -287,6 +289,7 @@ function zeichneDetail() {
     ['Seltenheit', i.rarity],
     ['Illustration', i.illustrator],
     ['Preis (Trend)', k.price ? eur(k.price) : ''],
+    ['Besonderheit', besonders(k)],
     ['Reihe', k.sheet],
   ].filter(z => z[1]);
   $('#dbody').innerHTML =
@@ -308,7 +311,10 @@ function kaufBox(k) {
     `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
     `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${hatKauf(k) ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
     `<button class="zweit" id="kspeichern">Kauf speichern</button>` +
-    (k.buyPrice === UNBEKANNT ? '' : '<button class="zweit" id="kunbekannt">Habe ich, Preis unbekannt</button>') + '</div>';
+    (k.buyPrice === UNBEKANNT ? '' : '<button class="zweit" id="kunbekannt">Habe ich, Preis unbekannt</button>') +
+    // Magic: von Hand unterschrieben (Signiert) oder bemalt/verändert (Gealtert) – Cardmarket führt beides getrennt
+    (k.game === 'magic' ? '<div class="ktitel">Besonderheit</div><div class="row zustand">' + [['signed', 'Signiert'], ['altered', 'Gealtert']].map(([f, n]) =>
+      `<button class="chip${k[f] ? ' on' : ''}" data-merkmal="${f}" aria-pressed="${!!k[f]}">${n}</button>`).join('') + '</div>' : '') + '</div>';
 }
 
 // Cardmarket-Seite der Karte (Spalte H) mit Filtern: Verkäufer aus Deutschland (7), deutsche Karte (3), mindestens Zustand z (3 = Excellent).
@@ -637,6 +643,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.spiel) { st.spiel = t.dataset.spiel; merke('ansicht', st); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
+  if (t.dataset.merkmal) { const m = offen; m[t.dataset.merkmal] = !m[t.dataset.merkmal]; return vormerken(m, null, { signed: !!m.signed, altered: !!m.altered }); }
   if (t.dataset.zustand) { scan.zustand = +t.dataset.zustand; return zeichneScan(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {

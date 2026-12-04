@@ -3,6 +3,7 @@
 //                   F Reverse Holo (Magic: Foil) | G Aktueller Preis | H Cardmarket-Link
 //                   I TCGdex-ID (Magic: Scryfall "<set>/<nummer>", z. B. neo/123) | J Bild
 //                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein; „unbekannt“ = habe ich, Preis weiß ich nicht)
+//                   M Signiert | N Gealtert (Ja/leer, über die App; v. a. Magic: von Hand unterschrieben bzw. bemalt/verändert)
 
 // Kartenblätter = alle außer diesen; Blätter, deren Name mit „Magic“ beginnt, holen Preise/Bilder von Scryfall.
 // So kann Jens Blätter umbenennen oder neue anlegen, ohne dass das Script geändert werden muss.
@@ -247,6 +248,11 @@ function doPost(e) {
       sh.getRange(d.row, 11, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']])
         .setValues([[kauf[0] ? new Date(j, m - 1, t) : '', kauf[1]]]);
     }
+    if (d.extra) {
+      if (sh.getMaxColumns() < 14) sh.insertColumnsAfter(sh.getMaxColumns(), 14 - sh.getMaxColumns());
+      if (!sh.getRange(1, 13).getValue()) sh.getRange(1, 13, 1, 2).setValues([['Signiert', 'Gealtert']]);
+      sh.getRange(d.row, 13, 1, 2).setValues([[d.extra.signed === true ? 'Ja' : '', d.extra.altered === true ? 'Ja' : '']]);
+    }
     return json_({ ok: true });
   } finally {
     lock.releaseLock();
@@ -273,7 +279,7 @@ function getCards() {
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
     const game = istMagic_(name) ? 'magic' : 'pokemon';
-    sh.getRange(2, 1, n, 12).getValues().forEach((r, i) => {
+    sh.getRange(2, 1, n, Math.min(14, sh.getMaxColumns())).getValues().forEach((r, i) => {
       if (!r[2]) return;
       cards.push({
         sheet: name, game, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
@@ -282,6 +288,7 @@ function getCards() {
         num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
         link: r[7], img: driveImg(String(r[9]).trim()),
         buyDate: tag_(r[10] || ''), buyPrice: typeof r[11] === 'number' || r[11] === UNBEKANNT ? r[11] : null, // null = kein Kauf, 0 = geschenkt
+        signed: r[12] === 'Ja', altered: r[13] === 'Ja',
       });
     });
   });
