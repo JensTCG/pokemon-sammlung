@@ -1,5 +1,5 @@
 'use strict';
-// Pokémon-Sammlung – App. Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
+// Sammlung (Pokémon + Magic) – App. Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
 // beides kommt per QR-Code aus der Tabelle („Pokémon-App → Einrichten“) und wird nur auf diesem Gerät gespeichert.
 
 const $ = q => document.querySelector(q);
@@ -8,6 +8,7 @@ const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' 
 const pz = v => v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %';
 // Gewinn/Verlust gegenüber dem Kaufpreis; null, wenn Kaufpreis oder aktueller Preis fehlt
 // buyPrice: null = kein Kaufpreis, 0 = geschenkt. owned schützt vor alten zwischengespeicherten Karten (dort hieß 0 noch „kein Preis“).
+const UNBEKANNT = 'unbekannt'; // Kaufpreis: habe ich, Preis weiß ich nicht mehr (zählt nicht bei Gewinn/Verlust)
 const hatKauf = k => k.owned && typeof k.buyPrice === 'number';
 const gewinn = k => hatKauf(k) && k.price > 0 ? k.price - k.buyPrice : null;
 // „+2,80 €“ grün bzw. „−1,20 €“ rot
@@ -35,9 +36,11 @@ let karten = lese('karten') || [];     // letzte Antwort von doGet
 let warte = lese('warte') || [];       // Änderungen, die noch nicht in der Tabelle sind
 let st = Object.assign({ blatt: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, lese('ansicht'));
 if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
-let ansicht = cfg ? 'liste' : 'setup';
+let ansicht = cfg ? 'start' : 'setup'; // start = Auswahl Pokémon/Magic + Gesamtstatistik
+const SPIELE = { pokemon: 'Pokémon', magic: 'Magic' };
+const varName = k => k.game === 'magic' ? 'Foil' : 'Reverse Holo';
 let offen = null;
-const info = {};                       // Zusatzinfos von TCGdex je Karte
+const info = {};                       // Zusatzinfos von TCGdex/Scryfall je Karte
 const verlauf = {};                    // Preisverlauf je "<ID>|<RH>" aus dem Blatt „Preisverlauf“
 const SPANNEN = { '1W': 7, '1M': 30, '3M': 91, '1J': 365 };
 let spanne = '1M';
@@ -125,7 +128,7 @@ function zeigeSync(zustand) {
 async function auffrischen() {
   if (!cfg || offen) return;
   await sync();
-  try { await laden(); if (!offen && ansicht === 'liste') render(); } catch {}
+  try { await laden(); if (!offen && (ansicht === 'liste' || ansicht === 'start')) render(); } catch {}
   bilderVorladen();
 }
 
@@ -148,8 +151,10 @@ function vormerken(k, buy) {
 }
 
 // Kaufdaten aus der Kartenseite übernehmen. Kaufpreis eingetragen = Karte gehört mir, Preis gelöscht = fehlt.
-function kaufen() {
-  const k = offen, datum = $('#kdatum').value, roh = $('#kpreis').value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+function kaufen(unbekannt) {
+  const k = offen, datum = $('#kdatum').value;
+  if (unbekannt) { k.buyDate = datum; k.buyPrice = UNBEKANNT; k.owned = true; return vormerken(k, { date: datum, price: UNBEKANNT }); }
+  const roh = $('#kpreis').value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
   const preis = roh === '' ? '' : Number(roh);
   if (preis !== '' && !(preis >= 0 && preis < 1e6)) return alert('Bitte einen Preis wie 12,50 eingeben.');
   k.buyDate = datum; k.buyPrice = preis === '' ? null : preis;
@@ -158,9 +163,19 @@ function kaufen() {
 }
 
 // ---------- Anzeige ----------
+const summe = (a, f = 'price') => a.reduce((s, k) => s + k[f], 0);
+// „46 von 100 Karten · 234 € von 1.000 €“, Bezahlt/Gewinn und Balken für eine Kartenliste
+function statistik(liste) {
+  const hab = liste.filter(k => k.owned);
+  const gekauft = liste.filter(k => gewinn(k) != null), bezahlt = summe(gekauft, 'buyPrice'), d = summe(gekauft) - bezahlt;
+  return `<div class="stats"><b>${hab.length}</b> von ${liste.length} Karten · <b>${eur(summe(hab))}</b> von ${eur(summe(liste))}</div>` +
+    (gekauft.length ? `<div class="stats">Bezahlt ${eur(bezahlt)} · heute ${eur(summe(gekauft))} · ${plusMinus(d, bezahlt ? ' (' + (d < 0 ? '−' : '+') + pz(Math.abs(d / bezahlt * 100)) + ')' : '')}</div>` : '') +
+    `<div class="bar"><i style="width:${liste.length ? hab.length / liste.length * 100 : 0}%"></i></div>`;
+}
+
 function chips(liste, feld) {
   return '<div class="row">' + liste.map(x =>
-    `<button class="chip${x === st[feld] ? ' on' : ''}" data-feld="${feld}" data-wert="${esc(x)}">${esc(x)}</button>`).join('');
+    `<button class="chip${x === st[feld] ? ' on' : ''}" data-feld="${feld}" data-wert="${esc(x)}">${esc(x.replace(/^(Pokémon|Magic)\s+/, ''))}</button>`).join('');
 }
 
 function render() {
@@ -185,17 +200,25 @@ function render() {
     return;
   }
 
-  const blaetter = ['Alle', ...new Set(karten.map(k => k.sheet))];
+  if (ansicht === 'start' || !SPIELE[st.spiel]) {
+    ansicht = 'start';
+    $('h1').textContent = 'Sammlung';
+    oben.innerHTML = '';
+    main.innerHTML = '<div class="setup start"><div class="spiele">' + Object.keys(SPIELE).map(g =>
+      `<button class="spiel" data-spiel="${g}"><span>${SPIELE[g]}</span><small>${((n) => n === 1 ? '1 Karte' : n + ' Karten')(karten.filter(k => k.game === g && k.owned).length)}</small></button>`).join('') + '</div>' +
+      '<h2>Gesamt</h2>' + statistik(karten) +
+      Object.keys(SPIELE).map(g => `<h3>${SPIELE[g]}</h3>` + statistik(karten.filter(k => k.game === g))).join('') + '</div>';
+    return;
+  }
+
+  // Titel als Zurück-Knopf: in der installierten iPhone-App gibt es keine Zurück-Taste
+  $('h1').innerHTML = `<button id="start" aria-label="Zurück zur Übersicht">‹ ${SPIELE[st.spiel]}</button>`;
+  const imSpiel = karten.filter(k => k.game === st.spiel);
+  const blaetter = ['Alle', ...new Set(imSpiel.map(k => k.sheet))];
   if (!blaetter.includes(st.blatt)) st.blatt = 'Alle';
-  const imBlatt = karten.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
-  const hab = imBlatt.filter(k => k.owned);
-  const summe = (a, f = 'price') => a.reduce((s, k) => s + k[f], 0);
-  const gekauft = imBlatt.filter(k => gewinn(k) != null), bezahlt = summe(gekauft, 'buyPrice'), d = summe(gekauft) - bezahlt;
-  oben.innerHTML =
-    `<div class="stats"><b>${hab.length}</b> von ${imBlatt.length} Karten · <b>${eur(summe(hab))}</b> von ${eur(summe(imBlatt))}</div>` +
-    (gekauft.length ? `<div class="stats">Bezahlt ${eur(bezahlt)} · heute ${eur(summe(gekauft))} · ${plusMinus(d, bezahlt ? ' (' + (d < 0 ? '−' : '+') + pz(Math.abs(d / bezahlt * 100)) + ')' : '')}</div>` : '') +
-    `<div class="bar"><i style="width:${imBlatt.length ? hab.length / imBlatt.length * 100 : 0}%"></i></div>` +
-    chips(blaetter, 'blatt') + '</div>' +
+  const imBlatt = imSpiel.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
+  oben.innerHTML = statistik(imBlatt) +
+    (blaetter.length > 2 ? chips(blaetter, 'blatt') + '</div>' : '') +
     chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') +
     `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
 
@@ -205,7 +228,7 @@ function render() {
   main.innerHTML = zeigen.length ? '<div class="grid">' + zeigen.map(k =>
     `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
     (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
-    (k.rh ? '<span class="rh">RH</span>' : '') +
+    (k.rh ? `<span class="rh">${k.game === 'magic' ? 'Foil' : 'RH'}</span>` : '') +
     '</div>' +
     `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${gewinn(k) != null ? plusMinus(gewinn(k)) : k.price ? eur(k.price) : ''}</span></div></div>`
   ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
@@ -232,9 +255,16 @@ function zeigeDetail(k, richtung) {
     b.classList.add(richtung > 0 ? 'von-rechts' : 'von-links');
   }
   if (k.id && !info[k.id]) {
-    fetch('https://api.tcgdex.net/v2/de/cards/' + encodeURIComponent(k.id))
+    const magic = k.game === 'magic', [set, nr] = k.id.split('/');
+    fetch(magic ? 'https://api.scryfall.com/cards/' + encodeURIComponent(set.trim().toLowerCase()) + '/' + encodeURIComponent((nr || '').trim())
+      : 'https://api.tcgdex.net/v2/de/cards/' + encodeURIComponent(k.id))
       .then(r => r.json())
-      .then(c => { info[k.id] = { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator, cm: c.pricing?.cardmarket }; if (offen === k) zeichneDetail(); })
+      .then(c => {
+        // Scryfall hat keine Cardmarket-Durchschnitte (cm), nur den Trendpreis
+        info[k.id] = magic ? { set: c.set_name, rarity: c.rarity, illustrator: c.artist }
+          : { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator, cm: c.pricing?.cardmarket };
+        if (offen === k) zeichneDetail();
+      })
       .catch(() => {});
   }
   const vk = k.id + '|' + (k.rh ? 1 : 0);
@@ -253,7 +283,7 @@ function zeichneDetail() {
     ['Set', [i.set, k.code].filter(Boolean).join(' · ')],
     ['Nummer', k.num],
     ['Erschienen', deDatum(k.date)],
-    ['Reverse Holo', k.rh ? 'Ja' : 'Nein'],
+    [varName(k), k.rh ? 'Ja' : 'Nein'],
     ['Seltenheit', i.rarity],
     ['Illustration', i.illustrator],
     ['Preis (Trend)', k.price ? eur(k.price) : ''],
@@ -262,7 +292,7 @@ function zeichneDetail() {
   $('#dbody').innerHTML =
     `<div class="bigwrap${k.rh ? ' holo' : ''}">` +
     (k.img ? `<img class="big" src="${esc(k.img)}" alt="${esc(k.name)}">` : '<div class="big bigph">Kein Bild</div>') +
-    (k.rh ? '<span class="variante rh-gross">Reverse Holo</span>'
+    (k.rh ? `<span class="variante rh-gross">${varName(k)}</span>`
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
     '</div>' +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
@@ -274,17 +304,187 @@ function kaufBox(k) {
   return `<div class="kurvebox kauf"><div class="ktitel">Mein Kauf</div>` +
     (g != null ? `<div class="kopfzeile"><span>${plusMinus(g)}</span><span class="${g < 0 ? 'minus' : 'plus'}">${k.buyPrice ? (g < 0 ? '−' : '+') + pz(Math.abs(g / k.buyPrice * 100)) : ''}</span></div>` +
       `<div class="klein">${k.buyPrice ? 'Bezahlt ' + eur(k.buyPrice) : 'Geschenkt'}${k.buyDate ? ' am ' + deDatum(k.buyDate) : ''} · heute ${eur(k.price)}</div>` : '') +
+    (k.owned && k.buyPrice === UNBEKANNT ? '<div class="klein">Habe ich · Kaufpreis unbekannt</div>' : '') +
     `<div class="row"><label>Kaufdatum<input type="date" id="kdatum" value="${esc(k.buyDate || '')}"></label>` +
     `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${hatKauf(k) ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
-    `<button class="zweit" id="kspeichern">Kauf speichern</button></div>`;
+    `<button class="zweit" id="kspeichern">Kauf speichern</button>` +
+    (k.buyPrice === UNBEKANNT ? '' : '<button class="zweit" id="kunbekannt">Habe ich, Preis unbekannt</button>') + '</div>';
 }
 
-// Cardmarket-Seite der Karte (Spalte H) mit Filtern: Verkäufer aus Deutschland (7), deutsche Karte (3), mindestens Excellent (3).
+// Cardmarket-Seite der Karte (Spalte H) mit Filtern: Verkäufer aus Deutschland (7), deutsche Karte (3), mindestens Zustand z (3 = Excellent).
 // Ohne eigenen Link: Suche nach dem Namen.
-function cmLink(k) {
+function cmLink(k, z = 3) {
   const u = String(k.link || '');
-  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=' + encodeURIComponent(k.name);
-  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=3&minCondition=3';
+  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/' + (k.game === 'magic' ? 'Magic' : 'Pokemon') + '/Products/Search?searchString=' + encodeURIComponent(k.name);
+  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=3&minCondition=' + z;
+}
+
+// ---------- Karte scannen ----------
+// Foto → Texterkennung im Handy (Tesseract, das Foto wird nicht hochgeladen) → Nummer unten auf der Karte → deutsche Karte bei TCGdex.
+const ZUSTAENDE = [[2, 'NM', 'Near Mint'], [3, 'EX', 'Excellent'], [4, 'GD', 'Good'], [5, 'LP', 'Light Played'], [6, 'PL', 'Played'], [7, 'PO', 'Poor']]; // Cardmarket-minCondition
+let scan = null;   // { scan: true, zustand, liste, karte } – steht beim Scannen auch in „offen“
+let alleSets;      // TCGdex-Setliste, einmal geladen
+const tcg = pfad => fetch('https://api.tcgdex.net/v2/' + pfad, { signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.json() : null).catch(() => null);
+const flach = s => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+const kartenBild = (c, g = 'low') => c.image ? c.image + '/' + g + '.webp' : '';
+
+// Aus dem erkannten Text mögliche Nummern: Set-Kürzel + Nummer/Gesamtzahl („TEF DE 201/162“, „4/102“) oder Promo („SVP 123“, „SWSH287“).
+// Der schräge Strich wird oft als 7 oder 1 gelesen oder verschluckt („2017162“, „201762“, „201162“): dann alle Deutungen liefern, die TCGdex-Suche siebt aus.
+function leseNummer(text) {
+  const t = String(text).toUpperCase();
+  let m = t.match(/\b(SVP|SWSH)\s*-?\s*(\d{1,3})\b/);
+  if (m) return [{ promo: m[1] === 'SVP' ? 'svp/' + +m[2] : 'swshp/SWSH' + m[2].padStart(3, '0') }];
+  const abk = (t.match(/\b([A-Z]{3})\s*DE\b/) || t.match(/\b([A-Z]{3})\w{0,2}\W{0,4}(?=\d)/) || [])[1];
+  m = t.match(/(?:\b([A-Z]{3})\b[^\d\n]{0,8})?\b(\d{1,3})\s*\/\s*(\d{2,3})\b/);
+  if (m) return [{ abk: m[1] || abk, nr: String(+m[2]), gesamt: +m[3] }];
+  const out = [], dazu = (nr, g) => { if (+nr > 0 && g.length >= 2 && g.length <= 3) out.push({ abk, nr: String(+nr), gesamt: +g }); };
+  for (const z of (t.match(/\d{4,7}/g) || []).filter(z => !/^(19|20)\d\d$/.test(z))) for (let i = 1; i <= 3; i++) { // ohne Jahreszahlen (©2024)
+    dazu(z.slice(0, i), z.slice(i));
+    if ('71'.includes(z[i])) dazu(z.slice(0, i), z.slice(i + 1));
+    if (z[i] === '7') dazu(z.slice(0, i), '1' + z.slice(i + 1)); // „7“ = „/1“
+  }
+  return out;
+}
+const kurz = t => JSON.stringify(leseNummer(t).map(n => n.promo || [n.abk, n.nr, n.gesamt].join(' ')));
+// Selbsttest: die erwartete Deutung muss dabei sein
+[['H TEF DE 201/162', '["TEF 201 162"]'], ['Glurak 4/102', '[" 4 102"]'], ['020/189', '[" 20 189"]'], ['SWSH287', '["swshp/SWSH287"]'],
+ ['SVP 85', '["svp/85"]'], ['nichts ©2024', '[]'], ['2017162', '" 201 162"'], ['TEF DE 201762', '"TEF 201 162"'], ['(TEFOE) 201162 x', '"TEF 201 162"']]
+  .forEach(([t, soll]) => console.assert(kurz(t).includes(soll), 'leseNummer', t, kurz(t)));
+
+// Texterkennung erst beim ersten Scan laden (einmalig ein paar MB, danach im Browser-Speicher)
+let ocr;
+function texterkennung() {
+  return ocr ||= new Promise((ok, fehler) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+    s.onload = () => ok(Tesseract.createWorker('deu'));
+    s.onerror = () => fehler(new Error('Texterkennung nicht erreichbar (offline?)'));
+    document.head.append(s);
+  }).catch(e => { ocr = null; throw e; });
+}
+
+// Foto (ab Anteil „oben“ bis unten, links Anteil „breite“) auf höchstens 2000 px bringen: schneller, und kleine Schrift wird beim Ausschnitt größer
+function leinwand(bild, oben = 0, breite = 1) {
+  const y = bild.height * oben, h = bild.height - y, b = bild.width * breite, f = Math.min(oben ? 4 : 2, 2000 / Math.max(b, h));
+  const c = document.createElement('canvas');
+  c.width = b * f; c.height = h * f;
+  c.getContext('2d').drawImage(bild, 0, y, b, h, 0, 0, c.width, c.height);
+  return c;
+}
+
+function oeffneScan() {
+  if (!offen) history.pushState({ detail: 1 }, '');
+  offen = scan = { scan: true, zustand: 2, liste: [] };
+  $('#dtitel').textContent = 'Karte scannen'; $('#dpos').textContent = '';
+  $('#detail').classList.add('offen'); $('#detail').scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+  return scan;
+}
+
+async function scanne(datei) {
+  const s = oeffneScan();
+  $('#dbody').innerHTML = '<p class="klein">Lese die Karte … (beim ersten Mal lädt die Texterkennung, das dauert etwas)</p>';
+  let text = '', n = [];
+  try {
+    const bild = await createImageBitmap(datei), w = await texterkennung();
+    // ganzes Foto, dann vergrößert das untere Drittel und die Ecke unten links (dort steht die Nummer; Modus 6 = ein Textblock)
+    for (const [oben, breite, modus] of [[0, 1, '3'], [.67, 1, '3'], [.9, .5, '6']]) {
+      await w.setParameters({ tessedit_pageseg_mode: modus });
+      text += '\n' + (await w.recognize(leinwand(bild, oben, breite))).data.text;
+      n = leseNummer(text);
+      if (n.length && !n[0].promo && text.includes('/' + n[0].gesamt) || n[0]?.promo) break;
+    }
+  } catch (e) {
+    if (offen === s) zeigeAuswahl([], 'Scan ging nicht: ' + e.message + '. Such die Karte von Hand:');
+    return;
+  }
+  if (offen !== s) return;
+  if (!n.length) return zeigeAuswahl([], 'Nummer nicht lesbar. Tipp: Karte nah und scharf fotografieren, ohne Spiegelung. Oder such von Hand:');
+  $('#dbody').innerHTML = '<p class="klein">Suche die Karte …</p>';
+  s.liste = await vorschlaege(n, text);
+  if (offen !== s) return;
+  if (s.sicher) return zeigeKarte(s.liste[0].id);
+  zeigeAuswahl(s.liste, s.liste.length ? 'Welche ist es? Tipp sie an.' : 'Keine passende Karte gefunden (gelesen: ' + n.map(x => x.promo || x.nr + '/' + x.gesamt).join(', ') + '). Such von Hand:');
+}
+
+// Bis zu 5 Karten zu den gelesenen Nummern; passende Set-Kürzel und Namen im Text stehen oben.
+async function vorschlaege(nummern, text) {
+  const p = nummern.find(n => n.promo);
+  if (p) { const c = await tcg('de/sets/' + p.promo); scan.sicher = !!c; return c ? [c] : []; }
+  alleSets ||= await tcg('de/sets');
+  const liste = (await Promise.all(nummern.flatMap(n => (alleSets || []).filter(x => x.cardCount?.official === n.gesamt && +n.nr <= n.gesamt + 150)
+    .map(async x => {
+      const c = await tcg('de/sets/' + x.id + '/' + n.nr);
+      if (!c) return null;
+      const abk = n.abk && (await tcg('de/sets/' + x.id))?.abbreviation?.official === n.abk;
+      const name = flach(c.name.split(/[ -]/)[0]);
+      c.punkte = (abk ? 2 : 0) + (name.length > 3 && flach(text).includes(name) ? 2 : 0);
+      return c;
+    })))).filter((c, i, alle) => c && alle.findIndex(x => x?.id === c.id) === i).sort((a, b) => b.punkte - a.punkte).slice(0, 5);
+  scan.sicher = liste.length === 1 || (liste.length > 1 && liste[0].punkte > liste[1].punkte);
+  return liste;
+}
+
+// Suche von Hand: „Glurak“, „Glurak 4“ oder „201/162“
+async function sucheHand(q) {
+  const s = scan, n = leseNummer(q);
+  $('#dbody').innerHTML = '<p class="klein">Suche …</p>';
+  if (n.length) s.liste = await vorschlaege(n, q);
+  else {
+    const m = q.trim().match(/^(.+?)(?:\s+(\d{1,3}))?$/);
+    const treffer = m ? await tcg('de/cards?name=' + encodeURIComponent(m[1])) || [] : [];
+    s.liste = treffer.filter(c => !m[2] || c.localId.replace(/^0+/, '') === m[2]).slice(0, 5);
+  }
+  if (offen === s) zeigeAuswahl(s.liste, s.liste.length ? 'Welche ist es? Tipp sie an.' + (s.liste.length === 5 && !n.length ? ' (Nummer dazuschreiben grenzt ein, z. B. „Glurak 4“.)' : '') : 'Nichts gefunden.', q);
+}
+
+function zeigeAuswahl(liste, hinweis, q = '') {
+  $('#dtitel').textContent = 'Karte scannen';
+  $('#dbody').innerHTML = `<p class="klein">${esc(hinweis)}</p>` +
+    (liste.length ? '<div class="grid wahl">' + liste.map(c =>
+      `<button class="c" data-scan="${esc(c.id)}"><div class="pic">${kartenBild(c) ? `<img src="${esc(kartenBild(c))}" alt="${esc(c.name)}">` : `<div class="ph">${esc(c.name)}</div>`}</div>` +
+      `<div class="t">${esc(c.name)}</div><div class="s"><span>${esc(c.set?.name || '')} ${esc(c.localId)}</span></div></button>`).join('') + '</div>' : '') +
+    `<form id="sform" class="suche"><input id="sname" value="${esc(q)}" placeholder="Name oder Nummer, z. B. Glurak 4" aria-label="Karte suchen" autocomplete="off">` +
+    '<button class="chip">Suchen</button></form><button class="zweit" id="nochmal">Neu scannen</button>';
+}
+
+async function zeigeKarte(id) {
+  const s = scan;
+  $('#dbody').innerHTML = '<p class="klein">Lade Karte …</p>';
+  const [c, en] = await Promise.all([tcg('de/cards/' + encodeURIComponent(id)), tcg('en/cards/' + encodeURIComponent(id))]);
+  if (offen !== s) return;
+  if (!c) return zeigeAuswahl(s.liste, 'Karte konnte nicht geladen werden (offline?).');
+  if (!c.image && en?.image) c.image = en.image; // ältere deutsche Karten haben bei TCGdex oft kein Bild
+  s.karte = { c, en: en?.name };
+  zeichneScan();
+}
+
+function zeichneScan() {
+  const { c, en } = scan.karte, cm = c.pricing?.cardmarket || {}, z = ZUSTAENDE.find(x => x[0] === scan.zustand);
+  const meine = karten.find(k => k.id === c.id);
+  const zeilen = [
+    ['Set', c.set?.name],
+    ['Nummer', c.localId + (c.set?.cardCount?.official ? '/' + c.set.cardCount.official : '')],
+    ['Seltenheit', c.rarity],
+    ['Illustration', c.illustrator],
+  ].filter(x => x[1]);
+  const preise = [['Trend', cm.trend], ['Trend Reverse Holo', cm['trend-holo']], ['Ø 1 Tag', cm.avg1], ['Ø 7 Tage', cm.avg7], ['Ø 30 Tage', cm.avg30]].filter(x => x[1] > 0);
+  $('#dtitel').textContent = c.name;
+  $('#dbody').innerHTML =
+    `<div class="bigwrap">${kartenBild(c) ? `<img class="big" src="${esc(kartenBild(c, 'high'))}" alt="${esc(c.name)}">` : '<div class="big bigph">Kein Bild</div>'}</div>` +
+    '<dl>' + zeilen.map(x => `<dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd>`).join('') + '</dl>' +
+    `<div class="kurvebox"><div class="ktitel">Cardmarket</div>` +
+    (preise.length ? `<div class="kopfzeile"><span>${eur(preise[0][1])}</span><span>${esc(preise[0][0])}</span></div>` +
+      '<div class="schnitt">' + preise.slice(1).map(x => `<span class="nw">${esc(x[0])} <b>${eur(x[1])}</b></span>`).join(' · ') + '</div>'
+      : '<p class="klein">Kein Preis bekannt.</p>') +
+    '<p class="klein">Durchschnitt über alle Sprachen. Was die deutsche Karte im gewählten Zustand kostet, zeigt Cardmarket.</p>' +
+    '<div class="ktitel">Zustand</div><div class="row zustand">' + ZUSTAENDE.map(x =>
+      `<button class="chip${x[0] === scan.zustand ? ' on' : ''}" data-zustand="${x[0]}" aria-label="${x[2]}">${x[1]}</button>`).join('') + '</div></div>' +
+    '<div class="links">' +
+    `<a href="${esc(cmLink(meine || { name: en || c.name }, z[0]))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>Deutschland · Deutsch · ab ${z[2]}</small></a></div>` +
+    (meine ? `<button class="zweit" id="meine">In meiner Sammlung (${esc(meine.sheet)})${meine.owned ? ' ✓' : ''}</button>` : '') +
+    (scan.liste.length > 1 ? '<button class="zweit" id="falsch">Falsche Karte? Andere Vorschläge</button>' : '<button class="zweit" id="falsch">Falsche Karte? Von Hand suchen</button>') +
+    '<button class="haupt" id="nochmal">Nächste Karte scannen</button>';
 }
 
 // ---------- Preisverlauf ----------
@@ -365,13 +565,21 @@ document.addEventListener('click', async e => {
     return render();
   }
   if (t.dataset.spanne) { spanne = t.dataset.spanne; return zeichneDetail(); }
+  if (t.dataset.spiel) { st.spiel = t.dataset.spiel; merke('ansicht', st); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
   if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
+  if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
+  if (t.dataset.zustand) { scan.zustand = +t.dataset.zustand; return zeichneScan(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
     case 'kspeichern': return kaufen();
+    case 'kunbekannt': return kaufen(true);
+    case 'start': if (history.state?.liste) return history.back(); ansicht = 'start'; return render();
+    case 'scan': case 'nochmal': return $('#foto').click();
+    case 'falsch': return zeigeAuswahl(scan.liste.length > 1 ? scan.liste : [], scan.liste.length > 1 ? 'Welche ist es? Tipp sie an.' : 'Such die Karte von Hand:');
+    case 'meine': { const m = karten.find(x => x.id === scan.karte.c.id); blaettern = [m]; return zeigeDetail(m); }
     case 'zurueck': return history.back();
     case 'einst': if (cfg) { ansicht = 'einst'; render(); } return;
-    case 'abbrechen': ansicht = 'liste'; meldung(''); return render();
+    case 'abbrechen': ansicht = SPIELE[st.spiel] && ansicht !== 'setup' ? 'liste' : 'start'; meldung(''); return render();
     case 'neu-verbinden': vorschlag.url = cfg.url; vorschlag.key = ''; ansicht = 'setup'; return render();
     case 'trennen':
       if (warte.length) return alert('Erst warten, bis alle Änderungen gespeichert sind.');
@@ -385,16 +593,19 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
+  if (e.target.id === 'foto' && e.target.files[0]) { scanne(e.target.files[0]); e.target.value = ''; }
 });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sform' && $('#sname').value.trim()) sucheHand($('#sname').value); });
 // Handy-Leiste oben (Uhrzeit, Akku) in der Papierfarbe des gewählten Aussehens färben.
 function leiste() { $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); }
 leiste();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', leiste);
-addEventListener('popstate', () => { if (offen) schliesseDetail(); });
+// Zurück (Handy-Taste/Wischgeste): erst Kartenseite schließen, dann von der Liste zur Startseite
+addEventListener('popstate', () => { if (offen) schliesseDetail(); else if (ansicht === 'liste') { ansicht = 'start'; render(); } });
 
 function blaettere(schritt) {
   const i = blaettern.indexOf(offen) + schritt;
-  if (offen && i >= 0 && i < blaettern.length) zeigeDetail(blaettern[i], schritt);
+  if (offen && !offen.scan && i >= 0 && i < blaettern.length) zeigeDetail(blaettern[i], schritt);
 }
 let start = null;
 // Wischen über der Kurve liest Preise ab und blättert nicht weiter
@@ -417,7 +628,7 @@ async function verbinden() {
   try {
     await laden(c);
     cfg = c; merke('cfg', c);
-    ansicht = 'liste';
+    ansicht = 'start';
     meldung(`Verbunden ✓ ${karten.length} Karten geladen.`);
   } catch (e) {
     meldung('Verbindung fehlgeschlagen: ' + e.message, true);
@@ -433,7 +644,8 @@ async function neuLaden() {
 }
 
 // Laufende Nummer für Sortierung bei Gleichstand und zum Wiederfinden beim Antippen
-function nummerieren() { karten.forEach((k, i) => { k.i = i; }); }
+// game fehlt bei Karten, die noch vom alten Script zwischengespeichert sind: das waren alles Pokémon
+function nummerieren() { karten.forEach((k, i) => { k.i = i; k.game ||= 'pokemon'; }); }
 nummerieren();
 
 render();

@@ -118,3 +118,19 @@ header .row select { font-size:15px; padding:7px 6px; }
 .kauf .klein { font-size:17px; }
 .kauflinie { stroke:var(--plus); stroke-width:2; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }
 .links a small { display:block; font-size:15px; color:var(--muted); }
+/* Scannen: Vorschläge als Kacheln, Suchfeld, Zustand-Knöpfe */
+button.scanknopf { font-size:18px; border:2px solid var(--line); border-radius:var(--krakel); padding:2px 10px; margin-right:4px; }
+.wahl { padding:8px 0 4px; }
+button.c { font:inherit; text-align:left; color:var(--text); }
+.suche { display:flex; gap:6px; margin:12px 0 4px; }
+.suche input { flex:1; min-width:0; background:var(--card); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:10px; font:inherit; font-size:18px; }
+.zustand { margin-top:6px; }
+.zustand .chip { flex:1; font-size:18px; padding:8px 4px; }
+/* Startseite: zwei große Kacheln Pokémon/Magic (wie Podboard), darunter Gesamt- und Einzelstatistik */
+.spiele { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:18px; }
+button.spiel { aspect-ratio:1; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); color:var(--text); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
+button.spiel span { font-size:30px; }
+button.spiel small { font-size:17px; color:var(--muted); }
+.start h2 { margin:6px 0 0; }
+.start h3 { font-size:22px; font-weight:400; margin:14px 0 0; }
+h1 button { all:inherit; cursor:pointer; }

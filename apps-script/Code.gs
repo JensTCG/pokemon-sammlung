@@ -1,37 +1,60 @@
-// Pokémon-Sammlung: Preise von TCGdex (Cardmarket-Trend in EUR) + private Web-App.
+// Sammlung (Pokémon + Magic): Preise von TCGdex bzw. Scryfall (Cardmarket-Trend in EUR) + private Web-App.
 // Spalten je Blatt: A In Besitz | B Releasedatum | C Name | D Set Code | E Kartennummer
-//                   F Reverse Holo | G Aktueller Preis | H Cardmarket-Link | I TCGdex-ID | J Bild
-//                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein)
+//                   F Reverse Holo (Magic: Foil) | G Aktueller Preis | H Cardmarket-Link
+//                   I TCGdex-ID (Magic: Scryfall "<set>/<nummer>", z. B. neo/123) | J Bild
+//                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein; „unbekannt“ = habe ich, Preis weiß ich nicht)
 
-const SHEETS = ['Einzelkarten', 'Hundekarten', 'Jens', 'Morpeko'];
+// Kartenblätter = alle außer diesen; Blätter, deren Name mit „Magic“ beginnt, holen Preise/Bilder von Scryfall.
+// So kann Jens Blätter umbenennen oder neue anlegen, ohne dass das Script geändert werden muss.
+const KEINE_KARTEN = ['Dashboard', 'Preisverlauf'];
+const blaetter_ = () => SpreadsheetApp.getActive().getSheets().map(s => s.getName()).filter(n => KEINE_KARTEN.indexOf(n) < 0);
 const API = 'https://api.tcgdex.net/v2/de/cards/';
+const SCRYFALL = 'https://api.scryfall.com/cards/';
+const istMagic_ = name => /^magic/i.test(String(name).trim());
+// Karten-ID aus Spalte I; bei Magic notfalls aus Set Code + Nummer (D/E), z. B. "sld/2144"
+const kartenId_ = (r, magic) => String(r[8]).trim() || (magic && r[3] && r[4] !== '' ? String(r[3]).trim().toLowerCase() + '/' + String(r[4]).trim() : '');
 
 // ---------- Preise ----------
 
 function updatePrices() {
   const ss = SpreadsheetApp.getActive();
   const heute = {}; // "<TCGdex-ID>|<RH 0/1>" -> Preis, für den Preisverlauf
-  SHEETS.forEach(name => {
+  blaetter_().forEach(name => {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
+    const magic = istMagic_(name);
     const rows = sh.getRange(2, 1, n, 10).getValues();
-    const ids = [...new Set(rows.map(r => String(r[8]).trim()).filter(Boolean))];
-    const cards = fetchCards(ids);
+    const id = r => kartenId_(r, magic);
+    const ids = [...new Set(rows.map(id).filter(Boolean))];
+    const cards = fetchCards(ids, magic);
     const prices = rows.map(r => {
-      const c = cards[String(r[8]).trim()];
+      const c = cards[id(r)];
       const pm = c && c.pricing && c.pricing.cardmarket;
-      const p = pm ? pickPrice(pm, r[5]) : null;
-      if (p != null) heute[String(r[8]).trim() + '|' + (r[5] === 'Ja' ? 1 : 0)] = p;
+      const p = magic ? (c ? scryPrice(c, r[5]) : null) : pm ? pickPrice(pm, r[5]) : null;
+      if (p != null) heute[id(r) + '|' + (r[5] === 'Ja' ? 1 : 0)] = p;
       return [p == null ? r[6] : p]; // kein neuer Preis -> alten behalten
     });
     sh.getRange(2, 7, n, 1).setValues(prices);
-    // leere Bild-Zellen mit dem TCGdex-Bild füllen, eigene Links bleiben unangetastet
+    // leere Bild-Zellen mit dem TCGdex-/Scryfall-Bild füllen, eigene Links bleiben unangetastet
     const imgs = rows.map(r => {
-      const c = cards[String(r[8]).trim()];
-      return [!r[9] && c && c.image ? c.image + '/high.webp' : r[9]];
+      const c = cards[id(r)];
+      const bild = c && (magic ? scryImg(c) : c.image && c.image + '/high.webp');
+      return [!r[9] && bild ? bild : r[9]];
     });
     sh.getRange(2, 10, n, 1).setValues(imgs);
+    // Magic: leere Felder (Erschienen, Name, Cardmarket-Link) von Scryfall füllen – Spalte I reicht zum Anlegen.
+    if (magic) {
+      const card = r => cards[id(r)];
+      sh.getRange(2, 2, n, 2).setValues(rows.map(r => {
+        const c = card(r);
+        return [!r[1] && c && c.released_at ? new Date(c.released_at + 'T12:00:00') : r[1], !r[2] && c ? c.name : r[2]];
+      }));
+      sh.getRange(2, 8, n, 1).setValues(rows.map(r => {
+        const c = card(r);
+        return [!r[7] && c && c.purchase_uris && c.purchase_uris.cardmarket ? cmMagicLink(c.purchase_uris.cardmarket) : r[7]];
+      }));
+    }
   });
   speichereVerlauf_(heute);
   try { linkDriveImages(); } catch (e) { Logger.log('Drive-Bilder übersprungen: ' + e.message); }
@@ -86,12 +109,40 @@ function pickPrice(pm, rh) {
   return typeof v === 'number' && v > 0 ? v : null;
 }
 
-// TCGdex drosselt bei zu vielen parallelen Abrufen, darum Päckchen à 8 mit Pause.
-function fetchCards(ids) {
+// Scryfall liefert Preise als Text ("0.16"); Foil = Ja -> Foil-Preis.
+// Gibt es die Karte nur in einer Ausführung (z. B. Secret-Lair-Islands nur Foil), zählt deren Preis, egal was in F steht.
+function scryPrice(c, foil) {
+  const p = c.prices || {}, f = c.finishes || [];
+  let v = Number(foil === 'Ja' ? p.eur_foil : p.eur);
+  if (!(v > 0) && f.length === 1) v = Number(f[0] === 'foil' ? p.eur_foil : p.eur);
+  return v > 0 ? v : null;
+}
+
+// Doppelseitige Karten haben das Bild je Seite: dann die Vorderseite.
+function scryImg(c) {
+  const u = c.image_uris || (c.card_faces && c.card_faces[0].image_uris);
+  return u ? u.normal : '';
+}
+
+// Scryfall-Link ohne Werbe-Anhängsel, deutsche Cardmarket-Seite.
+function cmMagicLink(u) {
+  return String(u).replace(/[?&](referrer|utm_\w+)=[^&]*/g, '').replace(/^([^?]*)&/, '$1?').replace('cardmarket.com/en/', 'cardmarket.com/de/');
+}
+
+// "neo/123" -> Scryfall-Adresse; der Schrägstrich bleibt, Nummern wie "123★" werden kodiert.
+function scryUrl(id) {
+  const [set, num] = String(id).split('/');
+  return SCRYFALL + encodeURIComponent(set.trim().toLowerCase()) + '/' + encodeURIComponent((num || '').trim());
+}
+
+// TCGdex drosselt bei zu vielen parallelen Abrufen, darum Päckchen à 8 mit Pause (passt auch zu Scryfalls Limit).
+function fetchCards(ids, magic) {
   const out = {};
   for (let i = 0; i < ids.length; i += 8) {
     const chunk = ids.slice(i, i + 8);
-    const res = UrlFetchApp.fetchAll(chunk.map(id => ({ url: API + encodeURIComponent(id), muteHttpExceptions: true })));
+    const res = UrlFetchApp.fetchAll(chunk.map(id => magic
+      ? { url: scryUrl(id), headers: { Accept: 'application/json' }, muteHttpExceptions: true }
+      : { url: API + encodeURIComponent(id), muteHttpExceptions: true }));
     res.forEach((r, j) => {
       if (r.getResponseCode() === 200) out[chunk[j]] = JSON.parse(r.getContentText());
     });
@@ -181,7 +232,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    if (SHEETS.indexOf(d.sheet) < 0 || !Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });
+    if (blaetter_().indexOf(d.sheet) < 0 || !Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });
     const sh = SpreadsheetApp.getActive().getSheetByName(d.sheet);
     const r = sh.getRange(d.row, 1, 1, 6).getValues()[0];
     const c = d.check || {};
@@ -202,11 +253,14 @@ function doPost(e) {
   }
 }
 
-// Kaufdaten aus der App prüfen: Datum yyyy-MM-dd oder leer, Preis Zahl ≥ 0 oder leer. Gibt [datum, preis] zurück.
+const UNBEKANNT = 'unbekannt'; // Kaufpreis: habe ich, aber Preis weiß ich nicht mehr
+
+// Kaufdaten aus der App prüfen: Datum yyyy-MM-dd oder leer, Preis Zahl ≥ 0, „unbekannt“ oder leer. Gibt [datum, preis] zurück.
 function pruefeKauf_(b) {
   const datum = b.date == null ? '' : String(b.date);
   if (datum && !/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Ungültiges Kaufdatum');
   const preis = b.price === '' || b.price == null ? '' : b.price;
+  if (preis === UNBEKANNT) return [datum, UNBEKANNT];
   if (preis !== '' && !(typeof preis === 'number' && isFinite(preis) && preis >= 0 && preis < 1e6)) throw new Error('Ungültiger Kaufpreis');
   return [datum, preis === '' ? '' : Math.round(preis * 100) / 100];
 }
@@ -214,19 +268,20 @@ function pruefeKauf_(b) {
 function getCards() {
   const ss = SpreadsheetApp.getActive();
   const cards = [];
-  SHEETS.forEach(name => {
+  blaetter_().forEach(name => {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
+    const game = istMagic_(name) ? 'magic' : 'pokemon';
     sh.getRange(2, 1, n, 12).getValues().forEach((r, i) => {
       if (!r[2]) return;
       cards.push({
-        sheet: name, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
+        sheet: name, game, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
         date: r[1] instanceof Date ? Utilities.formatDate(r[1], Session.getScriptTimeZone(), 'yyyy-MM-dd') : '',
-        id: String(r[8]).trim(),
+        id: kartenId_(r, game === 'magic'),
         num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
         link: r[7], img: driveImg(String(r[9]).trim()),
-        buyDate: tag_(r[10] || ''), buyPrice: typeof r[11] === 'number' ? r[11] : null, // null = kein Kauf, 0 = geschenkt
+        buyDate: tag_(r[10] || ''), buyPrice: typeof r[11] === 'number' || r[11] === UNBEKANNT ? r[11] : null, // null = kein Kauf, 0 = geschenkt
       });
     });
   });
@@ -234,7 +289,7 @@ function getCards() {
 }
 
 function setOwned(sheet, row, owned) {
-  if (SHEETS.indexOf(sheet) < 0 || !Number.isInteger(row) || row < 2) throw new Error('Ungültige Zeile');
+  if (blaetter_().indexOf(sheet) < 0 || !Number.isInteger(row) || row < 2) throw new Error('Ungültige Zeile');
   SpreadsheetApp.getActive().getSheetByName(sheet).getRange(row, 1).setValue(owned ? 'Ja' : '');
 }
 
@@ -244,8 +299,10 @@ function setOwned(sheet, row, owned) {
 function linkDriveImages() {
   const ss = SpreadsheetApp.getActive();
   const root = DriveApp.getFileById(ss.getId()).getParents().next(); // Ordner, in dem die Tabelle liegt
-  SHEETS.forEach(name => {
-    const folders = root.getFoldersByName(name);
+  blaetter_().forEach(name => {
+    // Ordner heißt wie das Blatt, oder wie früher ohne „Pokémon “ davor (z. B. „Einzelkarten“)
+    let folders = root.getFoldersByName(name);
+    if (!folders.hasNext()) folders = root.getFoldersByName(name.replace(/^Pokémon\s+/, ''));
     if (!folders.hasNext()) return;
     const files = {};
     const it = folders.next().getFiles();
@@ -259,6 +316,7 @@ function linkDriveImages() {
     }
     if (!Object.keys(files).length) return;
     const sh = ss.getSheetByName(name);
+    if (!sh) return;
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
     const rows = sh.getRange(2, 1, n, 10).getValues();
@@ -310,5 +368,18 @@ function selfTest() {
   eq(pruefeKauf_({ date: '', price: '' }), ['', ''], 'Kauf löschen');
   ['30.11.2026', 'x'].forEach(dd => { try { pruefeKauf_({ date: dd }); throw 0; } catch (e) { if (e === 0) throw new Error('Datum ' + dd + ' durchgelassen'); } });
   [-1, '5', NaN].forEach(pp => { try { pruefeKauf_({ price: pp }); throw 0; } catch (e) { if (e === 0) throw new Error('Preis ' + pp + ' durchgelassen'); } });
+  eq(pruefeKauf_({ date: '', price: 'unbekannt' }), ['', 'unbekannt'], 'Kaufpreis unbekannt');
+  const sc = { prices: { eur: '0.16', eur_foil: null } };
+  eq([scryPrice(sc, ''), scryPrice(sc, 'Ja'), scryPrice({ prices: { eur: '0.00' } }, '')], [0.16, null, null], 'Scryfall-Preis');
+  eq(scryPrice({ prices: { eur: null, eur_foil: '4.51' }, finishes: ['foil'] }, ''), 4.51, 'nur Foil');
+  eq([kartenId_(['', '', 'Island', 'SLD', 2144, 'Ja', '', '', ''], true), kartenId_(['', '', 'X', 'SLD', 2144, '', '', '', ' neo/58 '], true),
+    kartenId_(['', '', 'Glurak', 'TEF', 201, '', '', '', ''], false)], ['sld/2144', 'neo/58', ''], 'Karten-ID');
+  eq([istMagic_('Magic'), istMagic_('Magic Commander'), istMagic_('Pokémon Einzelkarten')], [true, true, false], 'Magic-Blatt');
+  eq(scryImg({ card_faces: [{ image_uris: { normal: 'v' } }, {}] }), 'v', 'Bild doppelseitige Karte');
+  eq(scryUrl(' NEO/123★ '), SCRYFALL + 'neo/123%E2%98%85', 'Scryfall-Adresse');
+  eq(cmMagicLink('https://www.cardmarket.com/en/Magic/Products?idProduct=607635&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall'),
+    'https://www.cardmarket.com/de/Magic/Products?idProduct=607635', 'Cardmarket-Link Magic');
+  eq(cmMagicLink('https://www.cardmarket.com/en/Magic/Products/Search?referrer=scryfall&searchString=Ponder'),
+    'https://www.cardmarket.com/de/Magic/Products/Search?searchString=Ponder', 'Cardmarket-Suche Magic');
   Logger.log('Selbsttest ok');
 }

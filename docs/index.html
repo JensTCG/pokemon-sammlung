@@ -15,7 +15,7 @@
     }
     const d = JSON.parse(L.getItem(P + 'design')); if (d) document.documentElement.dataset.theme = d;
   } catch {}</script>
-  <title>Pokémon-Sammlung</title>
+  <title>Sammlung</title>
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
@@ -24,8 +24,9 @@
 <body>
   <header>
     <div class="kopf">
-      <h1>Pokémon-Sammlung</h1>
+      <h1>Sammlung</h1>
       <span>
+        <button class="icon scanknopf" id="scan" aria-label="Karte scannen">Scan</button>
         <button class="icon" id="neuladen" aria-label="Neu laden">⟳</button>
         <button class="icon" id="einst" aria-label="Einstellungen">⚙︎</button>
       </span>
@@ -40,6 +41,7 @@
     <div class="dtop"><button id="zurueck" aria-label="Zurück">‹</button><span id="dtitel"></span><small id="dpos"></small></div>
     <div class="dbody" id="dbody"></div>
   </div>
+  <input type="file" id="foto" accept="image/*" capture="environment" hidden>
   <script src="app.js"></script>
 </body>
 </html>
