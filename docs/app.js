@@ -37,7 +37,7 @@ let warte = lese('warte') || [];       // Änderungen, die noch nicht in der Tab
 let st = Object.assign({ blatt: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, lese('ansicht'));
 if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
 let ansicht = cfg ? 'start' : 'setup'; // start = Auswahl Pokémon/Magic + Gesamtstatistik
-const SPIELE = { pokemon: 'Pokémon', magic: 'Magic' };
+const SPIELE = { magic: 'Magic', pokemon: 'Pokémon' }; // Reihenfolge = alphabetisch, auch auf der Startseite
 const besonders = k => [k.signed && 'Signiert', k.altered && 'Gealtert'].filter(Boolean).join(' · ');
 const varName = k => k.game === 'magic' ? 'Foil' : 'Reverse Holo';
 let offen = null;
@@ -206,7 +206,7 @@ function render() {
     $('h1').textContent = 'Sammlung';
     oben.innerHTML = '';
     main.innerHTML = '<div class="setup start"><div class="spiele">' + Object.keys(SPIELE).map(g =>
-      `<button class="spiel" data-spiel="${g}"><span>${SPIELE[g]}</span><small>${((n) => n === 1 ? '1 Karte' : n + ' Karten')(karten.filter(k => k.game === g && k.owned).length)}</small></button>`).join('') + '</div>' +
+      `<button class="spiel" data-spiel="${g}"><span>${SPIELE[g]}</span></button>`).join('') + '</div>' +
       '<h2>Gesamt</h2>' + statistik(karten) +
       Object.keys(SPIELE).map(g => `<h3>${SPIELE[g]}</h3>` + statistik(karten.filter(k => k.game === g))).join('') + '</div>';
     return;
