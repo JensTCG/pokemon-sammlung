@@ -261,7 +261,7 @@ function zeigeDetail(k, richtung) {
       .then(r => r.json())
       .then(c => {
         // Scryfall hat keine Cardmarket-Durchschnitte (cm), nur den Trendpreis
-        info[k.id] = magic ? { set: c.set_name, rarity: c.rarity, illustrator: c.artist }
+        info[k.id] = magic ? { set: c.set_name, rarity: c.rarity, illustrator: c.artist, date: c.released_at }
           : { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator, cm: c.pricing?.cardmarket };
         if (offen === k) zeichneDetail();
       })
@@ -282,7 +282,7 @@ function zeichneDetail() {
   const zeilen = [
     ['Set', [i.set, k.code].filter(Boolean).join(' · ')],
     ['Nummer', k.num],
-    ['Erschienen', deDatum(k.date)],
+    ['Erschienen', deDatum(k.date || i.date)], // Magic: notfalls von Scryfall, bis das Script Spalte B füllt
     [varName(k), k.rh ? 'Ja' : 'Nein'],
     ['Seltenheit', i.rarity],
     ['Illustration', i.illustrator],
