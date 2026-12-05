@@ -826,4 +826,9 @@ addEventListener('online', auffrischen);
 // App aus dem Hintergrund geholt (z. B. am nächsten Tag): nachsenden und neue Preise holen
 document.addEventListener('visibilitychange', () => { if (!document.hidden) auffrischen(); });
 setInterval(() => { if (warte.length) sync(); }, 60000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update(); }));
+  // Neue App-Version übernommen: einmal neu laden, damit sie gleich sichtbar ist (nicht beim allerersten Start;
+  // nicht mitten in einer offenen Karte). Noch nicht gesendete Änderungen liegen im Handy-Speicher und gehen nicht verloren.
+  if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!offen) location.reload(); });
+}
