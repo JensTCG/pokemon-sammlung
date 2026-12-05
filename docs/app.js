@@ -585,7 +585,8 @@ function neuBox(c) {
   if (!n) return `<button class="haupt" id="hinzu">Zur Sammlung hinzufügen</button>`;
   const game = c.magic ? 'magic' : 'pokemon';
   const blaetterSpiel = [...new Set(karten.filter(k => k.game === game).map(k => k.sheet))];
-  if (!blaetterSpiel.length) blaetterSpiel.push(c.magic ? 'Magic' : 'Pokémon Einzelkarten');
+  if (!c.magic && !blaetterSpiel.includes('Einzelkarten')) blaetterSpiel.push('Einzelkarten');
+  if (!blaetterSpiel.length) blaetterSpiel.push('Magic');
   if (!blaetterSpiel.includes(n.sheet)) n.sheet = blaetterSpiel[0];
   const schalter = [['rh', c.magic ? 'Foil' : 'Reverse Holo'], ...(c.magic ? [['signed', 'Signiert'], ['altered', 'Gealtert']] : [])];
   return '<div class="kurvebox kauf neu"><div class="ktitel">Zur Sammlung hinzufügen</div>' +
@@ -597,6 +598,19 @@ function neuBox(c) {
     `<label>Kaufpreis (€)<input id="npreis" inputmode="decimal" placeholder="leer = unbekannt" value="${esc(n.preis)}"></label></div>` +
     '<button class="haupt" id="hinzufuegen">Hinzufügen</button><button class="zweit" id="hinzu-ab">Abbrechen</button></div>';
 }
+// Pokémon-Reihe für eine neue Karte: wie die eigene Karte, sonst die Reihe eines Pokémon mit gleichem Namen
+// (z. B. „Hisui-Arkani“ → Hundekarten, weil „Arkani“ dort steht), sonst Einzelkarten.
+const NAMENSZUSATZ = /^(hisui|alola|galar|paldea|turbo|vmax|vstar|mega|team|union)$/;
+const namensTeile = n => String(n).toLowerCase().split(/[\s\-–]+/).filter(w => w.length >= 4 && !NAMENSZUSATZ.test(w));
+function vermuteReihe(c) {
+  const meine = karten.find(k => k.id === c.id);
+  if (meine) return meine.sheet;
+  const teile = namensTeile(c.name);
+  const k = karten.find(x => x.game === 'pokemon' && x.sheet !== 'Einzelkarten' && namensTeile(x.name).some(w => teile.includes(w)));
+  return k ? k.sheet : 'Einzelkarten';
+}
+console.assert(JSON.stringify(['Hisui-Arkani', 'Morpeko V-UNION', 'Mew'].map(namensTeile)) === '[["arkani"],["morpeko"],[]]', 'namensTeile');
+
 // Eingaben merken, bevor die Ansicht neu gezeichnet wird
 function merkeNeu() { if (scan?.neu && $('#ndatum')) { scan.neu.datum = $('#ndatum').value; scan.neu.preis = $('#npreis').value; } }
 
@@ -620,7 +634,7 @@ async function hinzufuegen() {
     const d = await holeJson(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, add }) });
     if (!d.ok) throw new Error(d.error);
     await laden();
-    const k = karten.find(x => x.sheet === add.sheet && x.row === d.row);
+    const k = karten.find(x => x.id === add.id && x.rh === add.rh); // Zeile kann sich durchs Sortieren verschoben haben
     meldung('Zur Sammlung hinzugefügt ✓');
     render();
     if (offen === s && k) { blaettern = [k]; zeigeDetail(k); }
@@ -724,7 +738,7 @@ document.addEventListener('click', async e => {
     case 'hinzu': {
       // Karten, die es nur als Foil gibt, sind gleich als Foil vorgewählt
       const c = scan.karte.c;
-      scan.neu = { sheet: st.spiel === (c.magic ? 'magic' : 'pokemon') && st.blatt !== 'Alle' ? st.blatt : '', rh: !!c.magic && c.finishes?.length === 1 && c.finishes[0] === 'foil',
+      scan.neu = { sheet: c.magic ? (st.spiel === 'magic' && st.blatt !== 'Alle' ? st.blatt : '') : vermuteReihe(c), rh: !!c.magic && c.finishes?.length === 1 && c.finishes[0] === 'foil',
         signed: false, altered: false, datum: heuteIso(), preis: '' };
       zeichneScan(); return $('.neu')?.scrollIntoView({ behavior: 'smooth' });
     }

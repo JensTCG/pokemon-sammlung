@@ -5,10 +5,24 @@
 //                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein; „unbekannt“ = habe ich, Preis weiß ich nicht)
 //                   M Signiert | N Gealtert (Ja/leer, über die App; v. a. Magic: von Hand unterschrieben bzw. bemalt/verändert)
 
+//                   Pokémon-Blatt: davor Spalte A „Kategorie“ (Einzelkarten, Hundekarten, Jens, Morpeko), alles andere eine Spalte weiter rechts.
+
 // Kartenblätter = alle außer diesen; Blätter, deren Name mit „Magic“ beginnt, holen Preise/Bilder von Scryfall.
 // So kann Jens Blätter umbenennen oder neue anlegen, ohne dass das Script geändert werden muss.
 const KEINE_KARTEN = ['Dashboard', 'Preisverlauf'];
 const blaetter_ = () => SpreadsheetApp.getActive().getSheets().map(s => s.getName()).filter(n => KEINE_KARTEN.indexOf(n) < 0);
+// Blatt mit „Kategorie“ in A1: jede Kategorie ist in der App eine eigene Reihe, alle anderen Spalten rücken um 1.
+const versatz_ = sh => String(sh.getRange(1, 1).getValue()).trim() === 'Kategorie' ? 1 : 0;
+const KATEGORIEN = ['Einzelkarten', 'Hundekarten', 'Jens', 'Morpeko'];
+const NEUE_KARTEN = 'Einzelkarten'; // hierhin kommt eine neue Karte, wenn die App nichts anderes sagt
+// Die App kennt nur „Reihen“: Magic-Blätter heißen wie das Blatt, Pokémon-Reihen sind Kategorien im Blatt mit Kategorie-Spalte.
+function blattFuer_(reihe) {
+  const ss = SpreadsheetApp.getActive();
+  if (blaetter_().indexOf(reihe) >= 0) return ss.getSheetByName(reihe);
+  const name = blaetter_().find(n => versatz_(ss.getSheetByName(n)));
+  if (!name || !String(reihe || '').trim()) throw new Error('Unbekannte Reihe');
+  return ss.getSheetByName(name);
+}
 const API = 'https://api.tcgdex.net/v2/de/cards/';
 const SCRYFALL = 'https://api.scryfall.com/cards/';
 const istMagic_ = name => /^magic/i.test(String(name).trim());
@@ -24,8 +38,8 @@ function updatePrices() {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
-    const magic = istMagic_(name);
-    const rows = sh.getRange(2, 1, n, 10).getValues();
+    const magic = istMagic_(name), o = versatz_(sh);
+    const rows = sh.getRange(2, 1 + o, n, 10).getValues();
     const id = r => kartenId_(r, magic);
     const ids = [...new Set(rows.map(id).filter(Boolean))];
     const cards = fetchCards(ids, magic);
@@ -36,28 +50,29 @@ function updatePrices() {
       if (p != null) heute[id(r) + '|' + (r[5] === 'Ja' ? 1 : 0)] = p;
       return [p == null ? r[6] : p]; // kein neuer Preis -> alten behalten
     });
-    sh.getRange(2, 7, n, 1).setValues(prices);
+    sh.getRange(2, 7 + o, n, 1).setValues(prices);
     // leere Bild-Zellen mit dem TCGdex-/Scryfall-Bild füllen, eigene Links bleiben unangetastet
     const imgs = rows.map(r => {
       const c = cards[id(r)];
       const bild = c && (magic ? scryImg(c) : c.image && c.image + '/high.webp');
       return [!r[9] && bild ? bild : r[9]];
     });
-    sh.getRange(2, 10, n, 1).setValues(imgs);
+    sh.getRange(2, 10 + o, n, 1).setValues(imgs);
     // Magic: leere Felder (Erschienen, Name, Cardmarket-Link) von Scryfall füllen – Spalte I reicht zum Anlegen.
     if (magic) {
       const card = r => cards[id(r)];
-      sh.getRange(2, 2, n, 2).setValues(rows.map(r => {
+      sh.getRange(2, 2 + o, n, 2).setValues(rows.map(r => {
         const c = card(r);
         return [!r[1] && c && c.released_at ? new Date(c.released_at + 'T12:00:00') : r[1], !r[2] && c ? c.name : r[2]];
       }));
-      sh.getRange(2, 8, n, 1).setValues(rows.map(r => {
+      sh.getRange(2, 8 + o, n, 1).setValues(rows.map(r => {
         const c = card(r);
         return [!r[7] && c && c.purchase_uris && c.purchase_uris.cardmarket ? cmMagicLink(c.purchase_uris.cardmarket) : r[7]];
       }));
     }
   });
   speichereVerlauf_(heute);
+  ordnen();
   try { linkDriveImages(); } catch (e) { Logger.log('Drive-Bilder übersprungen: ' + e.message); }
 }
 
@@ -169,6 +184,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Pokémon-App')
     .addItem('Einrichten / Verbindung anzeigen', 'einrichten')
     .addItem('Preise jetzt aktualisieren', 'updatePrices')
+    .addItem('Jetzt sortieren', 'ordnen')
     .addItem('Eigene Bilder aus Drive übernehmen', 'linkDriveImages')
     .addToUi();
 }
@@ -234,24 +250,19 @@ function doPost(e) {
   lock.waitLock(20000);
   try {
     if (d.add) { try { return json_({ ok: true, row: fuegeHinzu_(d.add) }); } catch (err) { return json_({ ok: false, error: err.message }); } }
-    if (blaetter_().indexOf(d.sheet) < 0 || !Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });
-    const sh = SpreadsheetApp.getActive().getSheetByName(d.sheet);
-    const r = sh.getRange(d.row, 1, 1, 6).getValues()[0];
-    const c = d.check || {};
-    if (String(r[3]) !== String(c.code) || String(r[4]) !== String(c.num) || (r[5] === 'Ja') !== !!c.rh) {
-      return json_({ ok: false, error: 'Tabelle wurde geändert, bitte App neu laden' });
-    }
+    if (!Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });
+    let sh;
+    try { sh = blattFuer_(d.sheet); } catch (err) { return json_({ ok: false, error: err.message }); }
+    const o = versatz_(sh);
+    const row = findeZeile_(sh, d.row, d.check || {});
+    if (!row) return json_({ ok: false, error: 'Tabelle wurde geändert, bitte App neu laden' });
     let kauf = null;
     if (d.buy) { try { kauf = pruefeKauf_(d.buy); } catch (err) { return json_({ ok: false, error: err.message }); } }
-    setOwned(d.sheet, d.row, !!d.owned); // „Habe ich“ beim Kauf setzt die App, hier zählt ihr letzter Stand
-    if (kauf) {
-      const [j, m, t] = kauf[0] ? kauf[0].split('-').map(Number) : [];
-      sh.getRange(d.row, 11, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']])
-        .setValues([[kauf[0] ? new Date(j, m - 1, t) : '', kauf[1]]]);
-    }
+    sh.getRange(row, 1 + o).setValue(d.owned ? 'Ja' : ''); // „Habe ich“ beim Kauf setzt die App, hier zählt ihr letzter Stand
+    if (kauf) schreibeKauf_(sh, row, kauf);
     if (d.extra) {
       spaltenMN_(sh);
-      sh.getRange(d.row, 13, 1, 2).setValues([[d.extra.signed === true ? 'Ja' : '', d.extra.altered === true ? 'Ja' : '']]);
+      sh.getRange(row, 13 + o, 1, 2).setValues([[d.extra.signed === true ? 'Ja' : '', d.extra.altered === true ? 'Ja' : '']]);
     }
     return json_({ ok: true });
   } finally {
@@ -259,33 +270,88 @@ function doPost(e) {
   }
 }
 
+// Zeile der Karte: die gemerkte, wenn Set/Nummer/Variante noch stimmen; sonst (nach dem Sortieren) die eine passende Zeile.
+function findeZeile_(sh, row, c) {
+  const o = versatz_(sh), n = sh.getLastRow() - 1;
+  if (n < 1) return 0;
+  const passt = r => String(r[3 + o]) === String(c.code) && String(r[4 + o]) === String(c.num) && (r[5 + o] === 'Ja') === !!c.rh;
+  const alle = sh.getRange(2, 1, n, 6 + o).getValues();
+  if (row >= 2 && row - 2 < n && passt(alle[row - 2])) return row;
+  const treffer = alle.map((r, i) => passt(r) ? i + 2 : 0).filter(Boolean);
+  return treffer.length === 1 ? treffer[0] : 0;
+}
+
+function schreibeKauf_(sh, row, kauf) {
+  const [j, m, t] = kauf[0] ? kauf[0].split('-').map(Number) : [];
+  sh.getRange(row, 11 + versatz_(sh), 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']])
+    .setValues([[kauf[0] ? new Date(j, m - 1, t) : '', kauf[1]]]);
+}
+
 // Spalten M/N (Signiert/Gealtert) anlegen, falls das Blatt sie noch nicht hat
 function spaltenMN_(sh) {
-  if (sh.getMaxColumns() < 14) sh.insertColumnsAfter(sh.getMaxColumns(), 14 - sh.getMaxColumns());
-  if (!sh.getRange(1, 13).getValue()) sh.getRange(1, 13, 1, 2).setValues([['Signiert', 'Gealtert']]);
+  const o = versatz_(sh), bis = 14 + o;
+  if (sh.getMaxColumns() < bis) sh.insertColumnsAfter(sh.getMaxColumns(), bis - sh.getMaxColumns());
+  if (!sh.getRange(1, 13 + o).getValue()) sh.getRange(1, 13 + o, 1, 2).setValues([['Signiert', 'Gealtert']]);
+}
+
+// ---------- Kategorien sortieren ----------
+// Blöcke nach Kategorie, darin nach Releasedatum alt → neu, dann Name. Ganze Zeilen wandern mit (auch Formate).
+// shortcut: Blöcke stehen alphabetisch (passt zu Einzelkarten, Hundekarten, Jens, Morpeko); eigene Reihenfolge erst, wenn gewünscht.
+function ordnen() {
+  const ss = SpreadsheetApp.getActive();
+  blaetter_().map(n => ss.getSheetByName(n)).filter(sh => versatz_(sh)).forEach(sh => {
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return;
+    sh.getRange(2, 1, n, sh.getLastColumn()).sort([{ column: 1, ascending: true }, { column: 3, ascending: true }, { column: 4, ascending: true }]);
+    // Auswahlliste in Spalte A: die festen Kategorien plus alle, die schon in der Tabelle stehen
+    const da = sh.getRange(2, 1, n, 1).getValues().map(r => String(r[0]).trim()).filter(Boolean);
+    const liste = [...new Set(KATEGORIEN.concat(da))];
+    sh.getRange(2, 1, sh.getMaxRows() - 1, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation().requireValueInList(liste, true).setAllowInvalid(true).build());
+  });
+}
+
+// Kategorie oder Datum in der Tabelle von Hand geändert -> gleich neu sortieren.
+// Nur bei Zeilen mit Name, damit eine neue Zeile beim Eintippen nicht wegspringt.
+function onEdit(e) {
+  const r = e && e.range, sh = r && r.getSheet();
+  if (!sh || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2 || !versatz_(sh) || [1, 3].indexOf(r.getColumn()) < 0) return;
+  if (sh.getRange(r.getRow(), 4).getValue()) ordnen();
 }
 
 // Text aus der App: gekürzt, und nichts, was Google als Formel liest
 const text_ = (v, max = 200) => { const s = String(v == null ? '' : v).trim().slice(0, max); return /^[=+\-@]/.test(s) ? "'" + s : s; };
 
 // Gescannte Karte als neue Zeile ans Blatt hängen (In Besitz = Ja). Gibt die Zeilennummer zurück.
+// Steht die Karte (Set/Nummer/Variante) schon in der Tabelle, wird nur „In Besitz“ gesetzt und keine zweite Zeile angelegt.
 function fuegeHinzu_(a) {
-  if (!a || blaetter_().indexOf(a.sheet) < 0) throw new Error('Unbekanntes Blatt');
+  if (!a) throw new Error('Unbekanntes Blatt');
+  const sh = blattFuer_(a.sheet), o = versatz_(sh);
+  const check = { code: text_(a.code, 20), num: text_(a.num, 20), rh: a.rh === true };
+  const da = findeZeile_(sh, 0, check);
+  if (da) {
+    sh.getRange(da, 1 + o).setValue('Ja');
+    if (!sh.getRange(da, 12 + o).getValue()) schreibeKauf_(sh, da, pruefeKauf_({ date: a.buyDate, price: a.buyPrice }));
+    return da;
+  }
   const name = text_(a.name);
   if (!name) throw new Error('Name fehlt');
   const kauf = pruefeKauf_({ date: a.buyDate, price: a.buyPrice });
   const tag = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return ''; const [j, m, t] = d.split('-').map(Number); return new Date(j, m - 1, t); };
   const url = u => /^https:\/\/[^\s"<>]+$/.test(String(u || '')) ? String(u).slice(0, 500) : '';
   const preis = typeof a.price === 'number' && a.price > 0 && a.price < 1e6 ? Math.round(a.price * 100) / 100 : '';
-  const sh = SpreadsheetApp.getActive().getSheetByName(a.sheet);
   spaltenMN_(sh);
   const row = sh.getLastRow() + 1;
-  sh.getRange(row, 1, 1, 14).setValues([['Ja', tag(a.date), name, text_(a.code, 20), text_(a.num, 20), a.rh === true ? 'Ja' : '', preis,
-    url(a.link), text_(a.id, 60), url(a.img), tag(kauf[0]), kauf[1], a.signed === true ? 'Ja' : '', a.altered === true ? 'Ja' : '']]);
-  sh.getRange(row, 2).setNumberFormat('dd.MM.yyyy');
-  sh.getRange(row, 7).setNumberFormat('#,##0.00 €');
-  sh.getRange(row, 11, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']]);
-  return row;
+  const zeile = ['Ja', tag(a.date), name, check.code, check.num, check.rh ? 'Ja' : '', preis,
+    url(a.link), text_(a.id, 60), url(a.img), tag(kauf[0]), kauf[1], a.signed === true ? 'Ja' : '', a.altered === true ? 'Ja' : ''];
+  if (o) zeile.unshift(sh.getName() === a.sheet ? NEUE_KARTEN : text_(a.sheet, 40));
+  sh.getRange(row, 1, 1, zeile.length).setValues([zeile]);
+  sh.getRange(row, 2 + o).setNumberFormat('dd.MM.yyyy');
+  sh.getRange(row, 7 + o).setNumberFormat('#,##0.00 €');
+  sh.getRange(row, 11 + o, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']]);
+  if (!o) return row;
+  ordnen();
+  return findeZeile_(sh, 0, check);
 }
 
 const UNBEKANNT = 'unbekannt'; // Kaufpreis: habe ich, aber Preis weiß ich nicht mehr
@@ -307,11 +373,13 @@ function getCards() {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
-    const game = istMagic_(name) ? 'magic' : 'pokemon';
-    sh.getRange(2, 1, n, Math.min(14, sh.getMaxColumns())).getValues().forEach((r, i) => {
+    const game = istMagic_(name) ? 'magic' : 'pokemon', o = versatz_(sh);
+    sh.getRange(2, 1, n, Math.min(14 + o, sh.getMaxColumns())).getValues().forEach((z, i) => {
+      const r = z.slice(o);
       if (!r[2]) return;
       cards.push({
-        sheet: name, game, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
+        // sheet = Reihe in der App: Kategorie bzw. Blattname
+        sheet: o ? String(z[0]).trim() || NEUE_KARTEN : name, game, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
         date: r[1] instanceof Date ? Utilities.formatDate(r[1], Session.getScriptTimeZone(), 'yyyy-MM-dd') : '',
         id: kartenId_(r, game === 'magic'),
         num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
@@ -324,23 +392,20 @@ function getCards() {
   return cards;
 }
 
-function setOwned(sheet, row, owned) {
-  if (blaetter_().indexOf(sheet) < 0 || !Number.isInteger(row) || row < 2) throw new Error('Ungültige Zeile');
-  SpreadsheetApp.getActive().getSheetByName(sheet).getRange(row, 1).setValue(owned ? 'Ja' : '');
-}
-
 // ---------- Eigene Bilder aus Drive ----------
 // Bild in den Unterordner mit dem Blattnamen legen, Dateiname "<Set Code> <Nummer>", z. B. "SWSH 287.jpg",
 // "SHF SV44.png", "G1.jpg"; Reverse Holo optional "PAF 74 RH.jpg". Das Foto landet dann in Spalte J.
 function linkDriveImages() {
   const ss = SpreadsheetApp.getActive();
   const root = DriveApp.getFileById(ss.getId()).getParents().next(); // Ordner, in dem die Tabelle liegt
-  blaetter_().forEach(name => {
-    // Ordner heißt wie das Blatt, oder wie früher ohne „Pokémon “ davor (z. B. „Einzelkarten“)
-    let folders = root.getFoldersByName(name);
-    if (!folders.hasNext()) folders = root.getFoldersByName(name.replace(/^Pokémon\s+/, ''));
-    if (!folders.hasNext()) return;
+  const cache = {};
+  // Ordner heißt wie die Reihe (Blatt bzw. Kategorie), oder mit/ohne „Pokémon “ davor
+  const dateien = reihe => cache[reihe] || (cache[reihe] = (() => {
     const files = {};
+    let folders = root.getFoldersByName(reihe);
+    if (!folders.hasNext()) folders = root.getFoldersByName(reihe.replace(/^Pokémon\s+/, ''));
+    if (!folders.hasNext()) folders = root.getFoldersByName('Pokémon ' + reihe);
+    if (!folders.hasNext()) return files;
     const it = folders.next().getFiles();
     while (it.hasNext()) {
       const f = it.next();
@@ -350,16 +415,20 @@ function linkDriveImages() {
       if (m) files[imgKey(m.code, m.num, m.rh)] = link;
       files[idKey(f.getName().replace(/\.[^.]+$/, ''))] = link; // auch "<TCGdex-ID>.jpg", z. B. "swshp-SWSH287.jpg"
     }
-    if (!Object.keys(files).length) return;
+    return files;
+  })());
+  blaetter_().forEach(name => {
     const sh = ss.getSheetByName(name);
-    if (!sh) return;
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
-    const rows = sh.getRange(2, 1, n, 10).getValues();
+    const o = versatz_(sh);
+    const rows = sh.getRange(2, 1, n, 10 + o).getValues();
     // eigenes Foto gewinnt; Reverse-Zeile nimmt das normale Foto, wenn es kein eigenes RH-Foto gibt
-    const out = rows.map(r => [files[imgKey(r[3], r[4], r[5] === 'Ja')] || files[imgKey(r[3], r[4], false)] ||
-      (r[8] && files[idKey(r[8])]) || r[9]]);
-    sh.getRange(2, 10, n, 1).setValues(out);
+    const out = rows.map(z => {
+      const files = dateien(o ? String(z[0]).trim() : name), r = z.slice(o);
+      return [files[imgKey(r[3], r[4], r[5] === 'Ja')] || files[imgKey(r[3], r[4], false)] || (r[8] && files[idKey(r[8])]) || r[9]];
+    });
+    sh.getRange(2, 10 + o, n, 1).setValues(out);
   });
 }
 

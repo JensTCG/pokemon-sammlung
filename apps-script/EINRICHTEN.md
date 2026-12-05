@@ -48,4 +48,13 @@ Der **Dateiname** sagt, welche Karte: `<Set Code> <Nummer>` wie in der Tabelle.
 - Danach Menü **Pokémon-App → Eigene Bilder aus Drive übernehmen** (passiert sonst nachts automatisch).
 
 ## Neue Karten
-Zeile unten anfügen. Mit TCGdex-ID in Spalte I (z. B. `sv05-155`) kommen Preis und Bild automatisch.
+Am einfachsten per Scan in der App. Steht die Karte schon in der Tabelle, wird nur „In Besitz“ gesetzt.
+Neue Pokémon-Karten landen in **Einzelkarten**, außer der Name passt zu einer Karte in einer anderen Kategorie
+(z. B. „Arkani“ → Hundekarten). Die Kategorie kannst du vor dem Hinzufügen in der App oder später in Spalte A ändern.
+
+Von Hand: Zeile unten anfügen. Im Blatt **Pokémon** steht in Spalte A die Kategorie (Auswahlliste), die TCGdex-ID in Spalte J
+(z. B. `sv05-155`), dann kommen Preis und Bild automatisch. Im Blatt **Magic** gibt es keine Kategorie-Spalte.
+
+## Sortierung
+Das Pokémon-Blatt wird automatisch sortiert: Blöcke nach Kategorie, darin nach Releasedatum von alt nach neu.
+Das passiert nach jedem Hinzufügen, nachts, wenn du Kategorie oder Datum änderst, und über **Pokémon-App → Jetzt sortieren**.
