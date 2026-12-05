@@ -1,7 +1,9 @@
 /* Klarer Stil wie Podboard: weißes Papier, gerade schwarze Linien, eckig, Rot nur für Auswahl. Bunt nur das Reverse-Holo. */
 @font-face { font-family:'Space Grotesk'; src:url('schrift/SpaceGrotesk.ttf') format('truetype'); font-weight:300 700; font-display:swap; }
-@font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Regular.ttf') format('truetype'); font-weight:400; font-display:swap; }
-@font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Bold.ttf') format('truetype'); font-weight:700; font-display:swap; }
+/* Das €-Zeichen von Space Mono ist kleiner als die Ziffern: € deshalb aus Space Grotesk, alles andere aus Space Mono */
+@font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Regular.ttf') format('truetype'); font-weight:400; font-display:swap; unicode-range:U+0000-20AB, U+20AD-10FFFF; }
+@font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Bold.ttf') format('truetype'); font-weight:700; font-display:swap; unicode-range:U+0000-20AB, U+20AD-10FFFF; }
+@font-face { font-family:'Space Mono'; src:url('schrift/SpaceGrotesk.ttf') format('truetype'); font-weight:300 700; font-display:swap; unicode-range:U+20AC; }
 /* --krakel heißt noch wie früher (Fineliner-Ecken), ist jetzt aber überall 0 = eckig */
 :root { color-scheme:light; --bg:#FFFFFF; --card:#FFFFFF; --line:#111111; --text:#111111; --muted:#444444; --accent:#D7372B; --err:#D7372B; --ph:#EEEEEE; --krakel:0; --mono:'Space Mono', ui-monospace, monospace; }
 /* Dunkel: gleicher Stil umgedreht, weiße Linien auf Schwarz. Gilt bei „Dunkel“ oder bei „System“, wenn das Handy dunkel ist. */
@@ -21,7 +23,6 @@ header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 1
 h1 { margin:0; font-size:22px; font-weight:700; }
 button.icon { background:none; border:0; font-size:24px; padding:4px 8px; }
 .stats { color:var(--muted); font-size:16px; margin-top:6px; }
-.stats b { color:var(--text); font-size:22px; font-weight:700; font-family:'Space Grotesk', system-ui, sans-serif; }
 .bar { height:10px; background:var(--card); border:2px solid var(--line); border-radius:var(--krakel); margin:8px 0 12px; overflow:hidden; }
 .bar i { display:block; height:100%; background:var(--accent); transition:width .3s; }
 .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
@@ -106,7 +107,7 @@ header .row select { font-size:15px; padding:7px 6px; }
 .kurvebox .spannen { margin-top:10px; }
 .kurvebox .spannen .chip { flex:1; font-size:20px; padding:8px; }
 .schnitt { margin-top:12px; font-size:19px; line-height:1.6; color:var(--muted); }
-.schnitt b { color:var(--text); font-weight:700; }
+.schnitt b { color:var(--text); font-weight:400; }
 .zeiger[hidden] { display:none; }
 .schnitt .nw { white-space:nowrap; }
 /* Kauf: Gewinn grün, Verlust rot. Gestrichelte Linie im Preisverlauf = Kaufpreis. */
@@ -117,7 +118,11 @@ header .row select { font-size:15px; padding:7px 6px; }
 .minus { color:var(--minus); }
 .kauf .row { margin:10px 0 0; flex-wrap:nowrap; }
 .kauf label { flex:1; min-width:0; font-size:17px; color:var(--muted); }
-.kauf input { display:block; width:100%; margin-top:4px; background:var(--bg); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:10px; font:inherit; font-size:19px; min-height:48px; }
+.kauf input { display:block; width:100%; margin-top:4px; background:var(--bg); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:0 10px; font:inherit; font-family:'Space Grotesk', system-ui, sans-serif; font-size:19px; height:56px; line-height:52px; -webkit-appearance:none; appearance:none; }
+/* Datumsfeld: iPhone/Chrome machen es sonst höher als das Preisfeld */
+.kauf input[type=date]::-webkit-date-and-time-value { text-align:left; margin:0; }
+.kauf input[type=date]::-webkit-datetime-edit { padding:0; }
+.kauf .zweit, .kauf .haupt { height:56px; min-height:56px; padding:0 12px; }
 .kauf .zweit { font-size:20px; }
 .kauf .klein { font-size:17px; }
 .kauflinie { stroke:var(--plus); stroke-width:2; stroke-dasharray:6 4; vector-effect:non-scaling-stroke; }

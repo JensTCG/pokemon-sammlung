@@ -172,7 +172,7 @@ const summe = (a, f = 'price') => a.reduce((s, k) => s + k[f], 0);
 function statistik(liste) {
   const hab = liste.filter(k => k.owned);
   const gekauft = liste.filter(k => gewinn(k) != null), bezahlt = summe(gekauft, 'buyPrice'), d = summe(gekauft) - bezahlt;
-  return `<div class="stats"><b>${hab.length}</b> von ${liste.length} Karten · <b>${eur(summe(hab))}</b> von ${eur(summe(liste))}</div>` +
+  return `<div class="stats">${hab.length} von ${liste.length} Karten · ${eur(summe(hab))} von ${eur(summe(liste))}</div>` +
     (gekauft.length ? `<div class="stats">Bezahlt ${eur(bezahlt)} · heute ${eur(summe(gekauft))} · ${plusMinus(d, bezahlt ? ' (' + (d < 0 ? '−' : '+') + pz(Math.abs(d / bezahlt * 100)) + ')' : '')}</div>` : '') +
     `<div class="bar"><i style="width:${liste.length ? hab.length / liste.length * 100 : 0}%"></i></div>`;
 }
@@ -659,9 +659,6 @@ function preisKurve(k, cm) {
   const v = verlauf[k.id + '|' + (k.rh ? 1 : 0)];
   const knoepfe = '<div class="row spannen">' + Object.keys(SPANNEN).map(s =>
     `<button class="chip${s === spanne ? ' on' : ''}" data-spanne="${s}">${s}</button>`).join('') + '</div>';
-  // Cardmarket-Durchschnitte von TCGdex: sofort da, auch bevor der eigene Verlauf gewachsen ist
-  const h = k.rh ? '-holo' : '', avg = cm && [['1 Tag', cm['avg1' + h]], ['7 Tage', cm['avg7' + h]], ['30 Tage', cm['avg30' + h]]].filter(a => a[1] > 0);
-  const schnitt = avg && avg.length ? '<div class="schnitt">Ø Cardmarket: ' + avg.map(a => `<span class="nw">${a[0]} <b>${eur(a[1])}</b></span>`).join(' · ') + '</div>' : '';
   let inhalt;
   if (!Array.isArray(v)) inhalt = `<p class="klein">${v === 'lädt' ? 'Lade Verlauf …' : cfg ? 'Verlauf nicht erreichbar (offline?)' : ''}</p>`;
   else {
@@ -685,7 +682,7 @@ function preisKurve(k, cm) {
         `<div class="achse"><span>${deDatum(p[0][0])}</span><span class="wert" aria-live="polite">hoch ${eur(Math.max(...werte))} · tief ${eur(Math.min(...werte))}</span><span>${deDatum(p[p.length - 1][0])}</span></div>`;
     }
   }
-  return `<div class="kurvebox"><div class="ktitel">Preisverlauf</div>${inhalt}${knoepfe}${schnitt}</div>`;
+  return `<div class="kurvebox"><div class="ktitel">Preisverlauf</div>${inhalt}${knoepfe}</div>`;
 }
 
 // Finger/Maus über der Kurve: Datum und Preis des nächsten Tages zeigen
