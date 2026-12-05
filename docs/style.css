@@ -1,31 +1,33 @@
-/* Fineliner-Stil wie in den Reels und Podboard: Papier, schwarze Tinte, Rot als Korrekturstift. Bunt nur das Reverse-Holo. */
-@font-face { font-family:'Fineliner'; src:url('schrift/ArchitectsDaughter-Regular.ttf') format('truetype'); font-display:swap; }
-:root { color-scheme:light; --bg:#F7F5EF; --card:#FCFBF7; --line:#141414; --text:#141414; --muted:#5c5a55; --accent:#D7372B; --err:#D7372B; --ph:#e9e6dd; --krakel:14px 10px 16px 9px / 10px 15px 9px 14px; }
-/* Dunkel: gleicher Stil, helle Tinte auf dunklem Papier. Gilt bei „Dunkel“ oder bei „System“, wenn das Handy dunkel ist. */
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { color-scheme:dark; --bg:#161514; --card:#201f1d; --line:#EDEAE2; --text:#EDEAE2; --muted:#a39f96; --accent:#E5483B; --err:#E5483B; --ph:#2c2b28; } }
-:root[data-theme=dark] { color-scheme:dark; --bg:#161514; --card:#201f1d; --line:#EDEAE2; --text:#EDEAE2; --muted:#a39f96; --accent:#E5483B; --err:#E5483B; --ph:#2c2b28; }
+/* Klarer Stil wie Podboard: weißes Papier, gerade schwarze Linien, eckig, Rot nur für Auswahl. Bunt nur das Reverse-Holo. */
+@font-face { font-family:'Space Grotesk'; src:url('schrift/SpaceGrotesk.ttf') format('truetype'); font-weight:300 700; font-display:swap; }
+@font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Regular.ttf') format('truetype'); font-weight:400; font-display:swap; }
+@font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Bold.ttf') format('truetype'); font-weight:700; font-display:swap; }
+/* --krakel heißt noch wie früher (Fineliner-Ecken), ist jetzt aber überall 0 = eckig */
+:root { color-scheme:light; --bg:#FFFFFF; --card:#FFFFFF; --line:#111111; --text:#111111; --muted:#444444; --accent:#D7372B; --err:#D7372B; --ph:#EEEEEE; --krakel:0; --mono:'Space Mono', ui-monospace, monospace; }
+/* Dunkel: gleicher Stil umgedreht, weiße Linien auf Schwarz. Gilt bei „Dunkel“ oder bei „System“, wenn das Handy dunkel ist. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { color-scheme:dark; --bg:#111111; --card:#111111; --line:#FFFFFF; --text:#FFFFFF; --muted:#CCCCCC; --accent:#E5483B; --err:#E5483B; --ph:#2A2A2A; } }
+:root[data-theme=dark] { color-scheme:dark; --bg:#111111; --card:#111111; --line:#FFFFFF; --text:#FFFFFF; --muted:#CCCCCC; --accent:#E5483B; --err:#E5483B; --ph:#2A2A2A; }
 * { box-sizing:border-box; }
 html, body { background:var(--bg); }
-body { margin:0; color:var(--text); font:16px/1.4 'Fineliner', 'Comic Sans MS', cursive; }
-/* Die Handschrift ist sehr dünn: leicht nachziehen, damit sie kräftiger wirkt, ohne fett zu werden. */
-body, button, select { -webkit-text-stroke:.45px currentColor; }
-textarea, input { -webkit-text-stroke:0; }
+body { margin:0; color:var(--text); font:16px/1.4 'Space Grotesk', system-ui, sans-serif; }
+/* Kleine Hinweise in Schreibmaschinen-Schrift, wie bei Podboard */
+.stats, .klein, .setup label, .kauf label, #sync, #meldung, dt, .achse, .ktitel, #dpos, .links a small { font-family:var(--mono); }
 button { font:inherit; color:var(--text); cursor:pointer; }
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 16px 8px; padding-top:max(12px, env(safe-area-inset-top)); border-bottom:2px solid var(--line); }
 .kopf { display:flex; justify-content:space-between; align-items:center; }
 /* Trennstrich unter der Kopfzeile auch in den Ansichten (Startseite hat ihn schon über den Header-Rand) */
 #oben:not(:empty) { margin:8px -16px 0; padding:8px 16px 0; border-top:2px solid var(--line); }
-h1 { margin:0; font-size:24px; font-weight:400; }
+h1 { margin:0; font-size:22px; font-weight:700; }
 button.icon { background:none; border:0; font-size:24px; padding:4px 8px; }
 .stats { color:var(--muted); font-size:16px; margin-top:6px; }
-.stats b { color:var(--text); font-size:24px; font-weight:400; }
+.stats b { color:var(--text); font-size:22px; font-weight:700; font-family:'Space Grotesk', system-ui, sans-serif; }
 .bar { height:10px; background:var(--card); border:2px solid var(--line); border-radius:var(--krakel); margin:8px 0 12px; overflow:hidden; }
 .bar i { display:block; height:100%; background:var(--accent); transition:width .3s; }
 .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 .row + .row { margin-top:14px; padding-top:12px; border-top:2px dashed var(--line); }
 button.chip { flex:none; border:2px solid var(--line); background:var(--card); border-radius:var(--krakel); padding:6px 12px; font-size:15px; }
-button.chip.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+button.chip.on { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700; }
 select { flex:none; background:var(--card); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:6px 10px; font:inherit; font-size:15px; }
 #sync { margin:10px 16px 0; padding:8px 12px; border:2px dashed var(--accent); border-radius:var(--krakel); background:var(--card); color:var(--accent); font-size:15px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
 #sync[hidden] { display:none; }
@@ -59,7 +61,7 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 @keyframes rein-links { from { transform:translateX(-40px); opacity:.3; } }
 @media (prefers-reduced-motion: reduce) { .von-rechts, .von-links { animation:none; } }
 .big { width:100%; max-width:360px; margin:0 auto; display:block; border-radius:12px; aspect-ratio:63/88; object-fit:cover; background:var(--ph); }
-.bigwrap { position:relative; max-width:360px; margin:0 auto; border-radius:14px; }
+.bigwrap { position:relative; max-width:360px; margin:0 auto; border-radius:0; }
 .bigwrap.holo { padding:5px; background:linear-gradient(135deg, #ff6ec7, #ffd86e, #6effa8, #6ec8ff, #b46eff, #ff6ec7); background-size:300% 300%; animation:holo 6s linear infinite; }
 @keyframes holo { to { background-position:300% 300%; } }
 .variante { position:absolute; top:14px; left:50%; transform:translateX(-50%); padding:6px 16px; border:2px solid var(--line); border-radius:var(--krakel);
@@ -74,12 +76,12 @@ dd { margin:0; }
 
 .setup { padding:16px; max-width:480px; margin:0 auto; }
 .setup label { display:block; margin:12px 0; color:var(--muted); }
-.setup textarea, .setup input { display:block; width:100%; margin-top:4px; background:var(--card); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:10px; font:14px monospace; }
-.haupt { width:100%; padding:14px; border:2px solid var(--text); border-radius:var(--krakel); background:var(--text); color:var(--bg); font-size:18px; margin-top:8px; }
-.zweit { width:100%; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); margin-top:8px; }
+.setup textarea, .setup input { display:block; width:100%; margin-top:4px; background:var(--card); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:10px; font:14px var(--mono); }
+.haupt { width:100%; padding:14px; border:2px solid var(--text); border-radius:var(--krakel); background:var(--text); color:var(--bg); font-size:18px; font-weight:700; margin-top:8px; min-height:56px; }
+.zweit { width:100%; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); margin-top:8px; min-height:56px; }
 .klein { color:var(--muted); font-size:15px; }
 /* Einstellungen: größere Schrift, Aussehen-Knöpfe so breit wie die Knöpfe darunter. */
-.setup h2 { font-size:28px; font-weight:400; margin:0 0 10px; }
+.setup h2 { font-size:26px; font-weight:700; margin:0 0 10px; }
 .setup .klein, .setup label { font-size:18px; }
 .setup .row { margin-bottom:12px; }
 .setup .row .chip { flex:1; font-size:19px; padding:10px 8px; }
@@ -90,7 +92,7 @@ header .row select { font-size:15px; padding:7px 6px; }
 /* Preisverlauf: dünne Tintenlinie, Gitter nur für hoch/tief. */
 .kurvebox { margin:14px 0; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); }
 .ktitel { color:var(--muted); font-size:20px; }
-.kopfzeile { display:flex; justify-content:space-between; align-items:baseline; font-size:30px; margin-bottom:6px; }
+.kopfzeile { display:flex; justify-content:space-between; align-items:baseline; font-size:30px; font-weight:700; margin-bottom:6px; }
 .kopfzeile span + span { font-size:20px; }
 .kopfzeile .runter { color:var(--accent); }
 .kurvebox svg { display:block; width:100%; height:140px; overflow:visible; touch-action:pan-y; cursor:crosshair; }
@@ -104,7 +106,7 @@ header .row select { font-size:15px; padding:7px 6px; }
 .kurvebox .spannen { margin-top:10px; }
 .kurvebox .spannen .chip { flex:1; font-size:20px; padding:8px; }
 .schnitt { margin-top:12px; font-size:19px; line-height:1.6; color:var(--muted); }
-.schnitt b { color:var(--text); font-weight:400; }
+.schnitt b { color:var(--text); font-weight:700; }
 .zeiger[hidden] { display:none; }
 .schnitt .nw { white-space:nowrap; }
 /* Kauf: Gewinn grün, Verlust rot. Gestrichelte Linie im Preisverlauf = Kaufpreis. */
@@ -133,8 +135,8 @@ button.c { font:inherit; text-align:left; color:var(--text); }
 button.spiel { aspect-ratio:1; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); color:var(--text); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
 /* Schrift wächst mit der Kachel (cqi = % der Kachelbreite), „Pokémon“ passt auch auf schmalen Handys */
 button.spiel { min-width:0; container-type:inline-size; }
-button.spiel span { font-size:min(44px, 19cqi); text-align:center; }
+button.spiel span { font-size:min(40px, 16cqi); font-weight:700; text-align:center; }
 .start h2 { margin:6px 0 0; }
-.start h3 { font-size:22px; font-weight:400; margin:14px 0 0; }
+.start h3 { font-size:21px; font-weight:700; margin:14px 0 0; }
 h1 button { all:inherit; cursor:pointer; }
 .rh.sig { top:auto; bottom:4px; }
