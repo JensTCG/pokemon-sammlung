@@ -90,8 +90,11 @@ async function laden(c = cfg) {
   merke('karten', karten);
 }
 
-const schluessel = k => k.sheet + '|' + k.row;
-const finde = w => karten.find(k => schluessel(k) === schluessel(w));
+// Karte über Spiel/Set/Nummer/Variante wiederfinden, nicht über die Zeile: die Tabelle sortiert sich selbst um.
+// Ältere Warteschlangen-Einträge ohne game: wie früher über Reihe + Zeile.
+const schluessel = k => k.check ? (k.game ? [k.game, k.check.code, k.check.num, !!k.check.rh].join('|') : k.sheet + '|' + k.row)
+  : [k.game, k.code, k.num, !!k.rh].join('|');
+const finde = w => karten.find(k => schluessel(k) === schluessel(w) || (!w.game && k.sheet + '|' + k.row === schluessel(w)));
 
 // Änderungen senden. Ohne Content-Type, damit der Browser keine Vorabfrage schickt (die kann Apps Script nicht).
 let sendet = false;
@@ -144,7 +147,7 @@ function vormerken(k, buy, extra) {
   merke('karten', karten);
   const alt = warte.find(w => schluessel(w) === schluessel(k));
   warte = warte.filter(w => w !== alt);
-  warte.push({ sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh }, buy: buy || alt?.buy, extra: extra || alt?.extra });
+  warte.push({ game: k.game, sheet: k.sheet, row: k.row, owned: k.owned, check: { code: k.code, num: k.num, rh: k.rh }, buy: buy || alt?.buy, extra: extra || alt?.extra });
   merke('warte', warte);
   render();
   if (offen === k) zeichneDetail();
