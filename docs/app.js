@@ -188,7 +188,7 @@ function render() {
     oben.innerHTML = '';
     main.innerHTML = ansicht === 'setup' ? `<div class="setup">
       <h2>Mit deiner Tabelle verbinden</h2>
-      <p class="klein">Öffne die Tabelle „Pokemon Sammlung“, Menü „Pokémon-App → Einrichten“ und scanne den QR-Code. Oder kopiere beide Werte hierher.</p>
+      <p class="klein">Öffne die Tabelle „Karten Sammlung“, Menü „Pokémon-App → Einrichten“ und scanne den QR-Code. Oder kopiere beide Werte hierher.</p>
       <label>Script-Adresse<textarea id="s-url" rows="3" autocomplete="off">${esc(vorschlag.url)}</textarea></label>
       <label>Schlüssel<input id="s-key" value="${esc(vorschlag.key)}" autocomplete="off"></label>
       <button class="haupt" id="verbinden">Verbinden</button>

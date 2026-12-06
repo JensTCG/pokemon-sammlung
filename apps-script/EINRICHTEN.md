@@ -32,7 +32,7 @@ Von Hand: Inhalt von `Code.gs` komplett in den Editor kopieren. Die alte Datei `
 Jede Nacht automatisch (wird beim ersten „Einrichten“ angelegt). Sofort: Menü **Pokémon-App → Preise jetzt aktualisieren**.
 
 ## Eigene Bilder
-Bilder in den **Drive-Unterordner der Reihe** legen (Jens.TCG / Pokémon Sammlung / Morpeko usw.).
+Bilder in den **Drive-Unterordner der Reihe** legen (Jens.TCG / Karten Sammlung / Morpeko usw.).
 Der **Dateiname** sagt, welche Karte: `<Set Code> <Nummer>` wie in der Tabelle.
 
 | Ordner | Dateiname | Karte |
