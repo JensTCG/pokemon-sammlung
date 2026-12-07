@@ -820,6 +820,8 @@ nummerieren();
 
 render();
 auffrischen();
+// Hochformat sofort sperren; das Manifest allein wirkt bei schon installierter App erst nach Neuinstallation. Im Browser-Tab nicht erlaubt, dann still ignorieren.
+screen.orientation?.lock?.('portrait')?.catch(() => {});
 addEventListener('online', auffrischen);
 // App aus dem Hintergrund geholt (z. B. am nächsten Tag): nachsenden und neue Preise holen
 document.addEventListener('visibilitychange', () => { if (!document.hidden) auffrischen(); });
