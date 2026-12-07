@@ -68,6 +68,9 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 .variante { position:absolute; top:14px; left:50%; transform:translateX(-50%); padding:6px 16px; border:2px solid var(--line); border-radius:var(--krakel);
             font-size:19px; white-space:nowrap; background:var(--card); color:var(--text); }
 .rh-gross { background:var(--accent); border-color:var(--accent); color:#fff; }
+/* Roter Schrägbanner oben rechts, wenn die Karte im Besitz ist */
+.ecke { position:absolute; top:0; right:0; width:130px; height:130px; overflow:hidden; pointer-events:none; border-top-right-radius:12px; }
+.ecke b { position:absolute; top:30px; right:-42px; width:190px; transform:rotate(45deg); background:var(--accent); color:#fff; text-align:center; font:700 14px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:8px 0; box-shadow:0 2px 6px rgba(0,0,0,.35); }
 @media (prefers-reduced-motion: reduce) { .bigwrap.holo { animation:none; } }
 .bigph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
 dl { font-size:19px; display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:14px 0; }

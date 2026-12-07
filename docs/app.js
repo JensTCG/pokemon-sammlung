@@ -300,6 +300,7 @@ function zeichneDetail() {
     (k.img ? `<img class="big" src="${esc(k.img)}" alt="${esc(k.name)}">` : '<div class="big bigph">Kein Bild</div>') +
     (k.rh ? `<span class="variante rh-gross">${varName(k)}</span>`
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
+    (k.owned ? '<span class="ecke" aria-hidden="true"><b>Im Besitz</b></span>' : '') +
     '</div>' +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
     `<a href="${esc(cmLink(k))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>${esc(cmInfo(k))}</small></a></div>`;
