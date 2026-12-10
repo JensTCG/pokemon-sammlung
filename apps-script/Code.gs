@@ -34,6 +34,8 @@ const kartenId_ = (r, magic) => String(r[8]).trim() || (magic && r[3] && r[4] !=
 function updatePrices() {
   const ss = SpreadsheetApp.getActive();
   const heute = {}; // "<TCGdex-ID>|<RH 0/1>" -> Preis, für den Preisverlauf
+  // Google bricht ein Script nach 6 Min. ab; ab 4,5 Min. keine Preise mehr holen (Rest behält den alten Preis), damit Verlauf und Sortieren noch laufen
+  const schluss = Date.now() + 4.5 * 60e3;
   blaetter_().forEach(name => {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
@@ -42,7 +44,7 @@ function updatePrices() {
     const rows = sh.getRange(2, 1 + o, n, 10).getValues();
     const id = r => kartenId_(r, magic);
     const ids = [...new Set(rows.map(id).filter(Boolean))];
-    const cards = fetchCards(ids, magic);
+    const cards = fetchCards(ids, magic, schluss);
     const prices = rows.map(r => {
       const c = cards[id(r)];
       const pm = c && c.pricing && c.pricing.cardmarket;
@@ -152,9 +154,10 @@ function scryUrl(id) {
 }
 
 // TCGdex drosselt bei zu vielen parallelen Abrufen, darum Päckchen à 8 mit Pause (passt auch zu Scryfalls Limit).
-function fetchCards(ids, magic) {
+function fetchCards(ids, magic, schluss = Infinity) {
   const out = {};
   for (let i = 0; i < ids.length; i += 8) {
+    if (Date.now() > schluss) { Logger.log('Zeitgrenze: ' + (ids.length - i) + ' Karten ohne neuen Preis'); break; }
     const chunk = ids.slice(i, i + 8);
     const res = UrlFetchApp.fetchAll(chunk.map(id => magic
       ? { url: scryUrl(id), headers: { Accept: 'application/json' }, muteHttpExceptions: true }
@@ -247,7 +250,7 @@ function doPost(e) {
   try { d = JSON.parse(e.postData.contents); } catch (_) { return json_({ ok: false, error: 'Ungültige Daten' }); }
   if (!d || d.key !== eigenschaften_().getProperty('KEY')) return json_({ ok: false, error: 'Falscher Schlüssel' });
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  if (!lock.tryLock(20000)) return json_({ ok: false, besetzt: true, error: 'Tabelle gerade beschäftigt, bitte gleich nochmal' });
   try {
     if (d.add) { try { return json_({ ok: true, row: fuegeHinzu_(d.add) }); } catch (err) { return json_({ ok: false, error: err.message }); } }
     if (!Number.isInteger(d.row) || d.row < 2) return json_({ ok: false, error: 'Ungültige Zeile' });

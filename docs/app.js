@@ -107,6 +107,8 @@ async function sync() {
     while (warte.length) {
       const w = warte[0];
       const d = await holeJson(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, ...w }) });
+      // Falscher Schlüssel oder Tabelle besetzt: nichts verwerfen, später nochmal senden
+      if (!d.ok && (d.error === 'Falscher Schlüssel' || d.besetzt)) { meldung('Nicht gespeichert: ' + d.error + ' – die Änderungen bleiben gemerkt.', true); break; }
       warte.shift(); merke('warte', warte);
       if (!d.ok) { meldung('Nicht gespeichert: ' + d.error, true); await laden(); render(); }
     }
