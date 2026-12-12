@@ -51,6 +51,120 @@ function meldung(text, fehler) {
   $('#meldung').className = fehler ? 'fehler' : '';
 }
 
+// ---------- Mikro-Animationen (dezent, respektiert „Bewegung reduzieren“) ----------
+const ruhig = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let tabAlt = {}, letzteZahl = {}, feierKarte = null;
+
+// Position des aktiven Tab-Knopfs merken, bevor die Ansicht neu gezeichnet wird
+function merkeTab(btn) {
+  const row = btn?.closest?.('[data-tabs]');
+  if (!row || ruhig()) return;
+  const aktiv = row.querySelector('.tab-gleiter') || row.querySelector('.chip.on');
+  if (!aktiv) return;
+  const r = row.getBoundingClientRect(), a = aktiv.getBoundingClientRect();
+  tabAlt[row.dataset.tabs] = { x: a.left - r.left, y: a.top - r.top, w: a.width, h: a.height };
+}
+
+// Roten Auswahl-Balken flüssig von der alten zur neuen Position gleiten lassen
+function gleiteTabs(wurzel = document) {
+  if (ruhig()) { tabAlt = {}; return; }
+  wurzel.querySelectorAll('[data-tabs]').forEach(row => {
+    const name = row.dataset.tabs, alt = tabAlt[name];
+    if (!alt) return;
+    delete tabAlt[name];
+    const neu = row.querySelector('.chip.on');
+    if (!neu) return;
+    const r = row.getBoundingClientRect(), b = neu.getBoundingClientRect();
+    const ziel = { x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height };
+    if (Math.abs(alt.x - ziel.x) < 1 && Math.abs(alt.y - ziel.y) < 1 && Math.abs(alt.w - ziel.w) < 1) return;
+    const g = document.createElement('span');
+    g.className = 'tab-gleiter';
+    g.setAttribute('aria-hidden', 'true');
+    g.style.cssText = `transform:translate(${alt.x}px,${alt.y}px);width:${alt.w}px;height:${alt.h}px`;
+    row.classList.add('gleitet');
+    row.prepend(g);
+    void g.offsetWidth;
+    g.style.transform = `translate(${ziel.x}px,${ziel.y}px)`;
+    g.style.width = ziel.w + 'px';
+    g.style.height = ziel.h + 'px';
+    const ende = () => { if (g.isConnected) g.remove(); row.classList.remove('gleitet'); };
+    g.addEventListener('transitionend', ende, { once: true });
+    setTimeout(ende, 280);
+  });
+}
+
+// Zahlen weich mitlaufen lassen (feste Ziffernbreite verhindert Wackeln)
+const zahlText = (v, art) => art === 'int' ? String(Math.round(v)) : art === 'eur' ? eur(v)
+  : art === 'pm' ? (v < 0 ? '−' : '+') + eur(Math.abs(v)) : (v < 0 ? '−' : '+') + pz(Math.abs(v));
+const zahlSpan = (key, wert, art) => `<span data-zahl="${key}" data-wert="${wert}" data-art="${art}">${zahlText(wert, art)}</span>`;
+
+function zaehleZahlen(wurzel = document) {
+  wurzel.querySelectorAll('[data-zahl]').forEach(el => {
+    const key = el.dataset.zahl, ziel = +el.dataset.wert, art = el.dataset.art, alt = letzteZahl[key];
+    letzteZahl[key] = ziel;
+    if (ruhig() || alt === undefined || !Number.isFinite(alt) || Math.abs(alt - ziel) < 1e-4) return;
+    const t0 = performance.now(), dauer = 280;
+    const schritt = t => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, (t - t0) / dauer), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = zahlText(alt + (ziel - alt) * e, art);
+      if (p < 1) requestAnimationFrame(schritt);
+    };
+    requestAnimationFrame(schritt);
+  });
+}
+
+// Bilder sanft einblenden, wenn sie noch nicht im Cache sind
+function weicheBilder(wurzel) {
+  if (ruhig() || !wurzel) return;
+  wurzel.querySelectorAll('img').forEach(img => {
+    if (img.complete) return;
+    img.classList.add('laedt');
+    const fertig = () => img.classList.remove('laedt');
+    img.addEventListener('load', fertig, { once: true });
+    img.addEventListener('error', fertig, { once: true });
+  });
+}
+
+// Dezenter Funken-Effekt, wenn eine Karte neu „Im Besitz“ ist
+function funken(anker) {
+  if (ruhig()) return;
+  const r = anker?.getBoundingClientRect?.();
+  const cx = r ? r.left + r.width / 2 : innerWidth / 2, cy = r ? r.top + r.height / 2 : innerHeight / 3;
+  for (let i = 0; i < 10; i++) {
+    const w = (Math.PI * 2 * i) / 10 + (Math.random() - .5) * .35, d = 28 + Math.random() * 28;
+    const f = document.createElement('span');
+    f.className = 'funke';
+    f.style.left = cx + 'px'; f.style.top = cy + 'px';
+    f.style.background = i % 2 ? 'var(--line)' : 'var(--accent)';
+    f.style.setProperty('--dx', (Math.cos(w) * d).toFixed(1) + 'px');
+    f.style.setProperty('--dy', (Math.sin(w) * d - 8).toFixed(1) + 'px');
+    f.style.setProperty('--rot', Math.round((Math.random() - .5) * 160) + 'deg');
+    document.body.append(f);
+    setTimeout(() => f.remove(), 520);
+  }
+}
+
+// Kreisförmiger Hell/Dunkel-Wechsel vom angetippten Knopf aus (fällt sonst sauber zurück)
+function wechselDesign(wert, knopf) {
+  const anwenden = () => {
+    merke('design', wert);
+    if (wert === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = wert;
+    leiste();
+    render();
+  };
+  if (!document.startViewTransition || ruhig() || !knopf) return anwenden();
+  const r = knopf.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(anwenden);
+  vt.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] },
+      { duration: 380, easing: 'cubic-bezier(.22, 1, .36, 1)', pseudoElement: '::view-transition-new(root)' }
+    );
+  }).catch(() => {});
+}
+
 // ---------- QR-Code-Link: …/#url=…&key=… ----------
 const vorschlag = { url: cfg?.url || '', key: '' };
 function ausLink() {
@@ -157,30 +271,35 @@ function vormerken(k, buy, extra) {
 }
 
 // Kaufdaten aus der Kartenseite übernehmen. Kaufpreis eingetragen = Karte gehört mir, Preis gelöscht = fehlt.
-function kaufen(unbekannt) {
-  const k = offen, datum = $('#kdatum').value;
-  if (unbekannt) { k.buyDate = datum; k.buyPrice = UNBEKANNT; k.owned = true; return vormerken(k, { date: datum, price: UNBEKANNT }); }
+function kaufen(unbekannt, knopf) {
+  const k = offen, datum = $('#kdatum').value, warBesitz = !!k.owned;
+  if (unbekannt) {
+    k.buyDate = datum; k.buyPrice = UNBEKANNT; k.owned = true;
+    if (!warBesitz) { feierKarte = k; funken(knopf); }
+    return vormerken(k, { date: datum, price: UNBEKANNT });
+  }
   const roh = $('#kpreis').value.trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
   const preis = roh === '' ? '' : Number(roh);
   if (preis !== '' && !(preis >= 0 && preis < 1e6)) return alert('Bitte einen Preis wie 12,50 eingeben.');
   k.buyDate = datum; k.buyPrice = preis === '' ? null : preis;
   k.owned = preis !== '';
+  if (!warBesitz && k.owned) { feierKarte = k; funken(knopf); }
   vormerken(k, { date: datum, price: preis === '' ? '' : Math.round(preis * 100) / 100 });
 }
 
 // ---------- Anzeige ----------
 const summe = (a, f = 'price') => a.reduce((s, k) => s + k[f], 0);
 // „46 von 100 Karten · 234 € von 1.000 €“, Bezahlt/Gewinn und Balken für eine Kartenliste
-function statistik(liste) {
+function statistik(liste, p = 'st') {
   const hab = liste.filter(k => k.owned);
   const gekauft = liste.filter(k => gewinn(k) != null), bezahlt = summe(gekauft, 'buyPrice'), d = summe(gekauft) - bezahlt;
-  return `<div class="stats">${hab.length} von ${liste.length} Karten · ${eur(summe(hab))} von ${eur(summe(liste))}</div>` +
-    (gekauft.length ? `<div class="stats">Bezahlt ${eur(bezahlt)} · heute ${eur(summe(gekauft))} · ${plusMinus(d, bezahlt ? ' (' + (d < 0 ? '−' : '+') + pz(Math.abs(d / bezahlt * 100)) + ')' : '')}</div>` : '') +
+  return `<div class="stats">${zahlSpan(p + '-h', hab.length, 'int')} von ${zahlSpan(p + '-n', liste.length, 'int')} Karten · ${zahlSpan(p + '-hw', summe(hab), 'eur')} von ${zahlSpan(p + '-gw', summe(liste), 'eur')}</div>` +
+    (gekauft.length ? `<div class="stats">Bezahlt ${zahlSpan(p + '-bz', bezahlt, 'eur')} · heute ${zahlSpan(p + '-ht', summe(gekauft), 'eur')} · <span class="${d < 0 ? 'minus' : 'plus'}">${zahlSpan(p + '-df', d, 'pm')}${bezahlt ? ' (' + zahlSpan(p + '-pz', d / bezahlt * 100, 'pz') + ')' : ''}</span></div>` : '') +
     `<div class="bar"><i style="width:${liste.length ? hab.length / liste.length * 100 : 0}%"></i></div>`;
 }
 
 function chips(liste, feld) {
-  return '<div class="row">' + liste.map(x =>
+  return `<div class="row" data-tabs="${feld}">` + liste.map(x =>
     `<button class="chip${x === st[feld] ? ' on' : ''}" data-feld="${feld}" data-wert="${esc(x)}">${esc(x.replace(/^(Pokémon|Magic)\s+/, ''))}</button>`).join('');
 }
 
@@ -198,11 +317,12 @@ function render() {
       : `<div class="setup"><h2>Einstellungen</h2>
       <p class="klein">Verbunden mit deiner Tabelle. ${karten.length} Karten geladen.</p>
       <p class="klein">Aussehen</p>
-      <div class="row">${[['system', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([w, n]) =>
+      <div class="row" data-tabs="design">${[['system', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([w, n]) =>
         `<button class="chip${(lese('design') || 'system') === w ? ' on' : ''}" data-design="${w}">${n}</button>`).join('')}</div>
       <button class="zweit" id="neu-verbinden">Neu verbinden (QR-Code)</button>
       <button class="zweit" id="trennen">Verbindung von diesem Handy löschen</button>
       <button class="haupt" id="abbrechen">Fertig</button></div>`;
+    gleiteTabs(main);
     return;
   }
 
@@ -212,8 +332,9 @@ function render() {
     oben.innerHTML = '';
     main.innerHTML = '<div class="setup start"><div class="spiele">' + Object.keys(SPIELE).map(g =>
       `<button class="spiel" data-spiel="${g}"><span>${SPIELE[g]}</span></button>`).join('') + '</div>' +
-      '<h2>Gesamt</h2>' + statistik(karten) +
-      Object.keys(SPIELE).map(g => `<h3>${SPIELE[g]}</h3>` + statistik(karten.filter(k => k.game === g))).join('') + '</div>';
+      '<h2>Gesamt</h2>' + statistik(karten, 'start-all') +
+      Object.keys(SPIELE).map(g => `<h3>${SPIELE[g]}</h3>` + statistik(karten.filter(k => k.game === g), 'start-' + g)).join('') + '</div>';
+    zaehleZahlen(main);
     return;
   }
 
@@ -223,7 +344,7 @@ function render() {
   const blaetter = ['Alle', ...new Set(imSpiel.map(k => k.sheet))];
   if (!blaetter.includes(st.blatt)) st.blatt = 'Alle';
   const imBlatt = imSpiel.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
-  oben.innerHTML = statistik(imBlatt) +
+  oben.innerHTML = statistik(imBlatt, 'liste-' + st.spiel) +
     (blaetter.length > 2 ? chips(blaetter, 'blatt') + '</div>' : '') +
     chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') +
     `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
@@ -239,6 +360,9 @@ function render() {
     '</div>' +
     `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${gewinn(k) != null ? plusMinus(gewinn(k)) : k.price ? eur(k.price) : ''}</span></div></div>`
   ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
+  gleiteTabs(oben);
+  zaehleZahlen(oben);
+  weicheBilder(main);
 }
 
 // Wischen auf der Kartenseite blättert durch die Karten in der Reihenfolge der Übersicht.
@@ -247,6 +371,7 @@ let sichtbar = [], blaettern = [];
 
 function zeigeDetail(k, richtung) {
   if (!offen) { history.pushState({ detail: 1 }, ''); blaettern = sichtbar.slice(); }
+  if (offen !== k) { delete letzteZahl['v-preis']; delete letzteZahl['v-diff']; delete letzteZahl['v-proz']; }
   offen = k;
   $('#dtitel').textContent = k.name;
   const pos = blaettern.indexOf(k);
@@ -297,8 +422,10 @@ function zeichneDetail() {
     ['Besonderheit', besonders(k)],
     ['Reihe', k.sheet],
   ].filter(z => z[1]);
+  const neuBesitz = feierKarte === k;
+  if (neuBesitz) feierKarte = null;
   $('#dbody').innerHTML =
-    `<div class="bigwrap${k.rh ? ' holo' : ''}">` +
+    `<div class="bigwrap${k.rh ? ' holo' : ''}${neuBesitz ? ' neu-besitz' : ''}">` +
     (k.img ? `<img class="big" src="${esc(k.img)}" alt="${esc(k.name)}">` : '<div class="big bigph">Kein Bild</div>') +
     (k.rh ? `<span class="variante rh-gross">${varName(k)}</span>`
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
@@ -306,6 +433,9 @@ function zeichneDetail() {
     '</div>' +
     '<dl>' + zeilen.map(z => `<dt>${esc(z[0])}</dt><dd>${esc(z[1])}</dd>`).join('') + '</dl>' + kaufBox(k) + preisKurve(k, i.cm) + '<div class="links">' +
     `<a href="${esc(cmLink(k))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>${esc(cmInfo(k))}</small></a></div>`;
+  gleiteTabs($('#dbody'));
+  zaehleZahlen($('#dbody'));
+  weicheBilder($('#dbody'));
 }
 
 function kaufBox(k) {
@@ -573,7 +703,7 @@ function zeichneScan() {
       '<div class="schnitt">' + preise.slice(1).map(x => `<span class="nw">${esc(x[0])} <b>${eur(x[1])}</b></span>`).join(' · ') + '</div>'
       : '<p class="klein">Kein Preis bekannt.</p>') +
     `<p class="klein">Durchschnitt über alle Sprachen. Was die ${c.magic ? 'englische' : 'deutsche'} Karte im gewählten Zustand kostet, zeigt Cardmarket.</p>` +
-    '<div class="ktitel">Zustand</div><div class="row zustand">' + ZUSTAENDE.map(x =>
+    '<div class="ktitel">Zustand</div><div class="row zustand" data-tabs="zustand">' + ZUSTAENDE.map(x =>
       `<button class="chip${x[0] === scan.zustand ? ' on' : ''}" data-zustand="${x[0]}" aria-label="${x[2]}">${x[1]}</button>`).join('') + '</div></div>' +
     '<div class="links">' +
     `<a href="${esc(cmLink(ziel, z[0]))}" target="_blank" rel="noopener">Auf Cardmarket ansehen<small>${esc(cmInfo(ziel, z[0]))}</small></a></div>` +
@@ -581,6 +711,8 @@ function zeichneScan() {
     (meine ? `<button class="zweit" id="meine">In meiner Sammlung (${esc(meine.sheet.replace(/^(Pokémon|Magic)\s+/, ''))})${meine.owned ? ' ✓' : ''}</button>` : '') +
     (scan.liste.length > 1 ? '<button class="zweit" id="falsch">Falsche Karte? Andere Vorschläge</button>' : '<button class="zweit" id="falsch">Falsche Karte? Von Hand suchen</button>') +
     '<button class="haupt" id="nochmal">Nächste Karte scannen</button>';
+  gleiteTabs($('#dbody'));
+  weicheBilder($('#dbody'));
 }
 
 // ---------- Gescannte Karte zur Sammlung hinzufügen ----------
@@ -596,7 +728,7 @@ function neuBox(c) {
   if (!blaetterSpiel.includes(n.sheet)) n.sheet = blaetterSpiel[0];
   const schalter = [['rh', c.magic ? 'Foil' : 'Reverse Holo'], ...(c.magic ? [['signed', 'Signiert'], ['altered', 'Gealtert']] : [])];
   return '<div class="kurvebox kauf neu"><div class="ktitel">Zur Sammlung hinzufügen</div>' +
-    (blaetterSpiel.length > 1 ? '<div class="klein">In welche Reihe?</div><div class="row zustand">' + blaetterSpiel.map(b =>
+    (blaetterSpiel.length > 1 ? '<div class="klein">In welche Reihe?</div><div class="row zustand" data-tabs="neublatt">' + blaetterSpiel.map(b =>
       `<button class="chip${b === n.sheet ? ' on' : ''}" data-neublatt="${esc(b)}">${esc(b.replace(/^(Pokémon|Magic)\s+/, ''))}</button>`).join('') + '</div>' : '') +
     '<div class="klein">Was trifft zu? (antippen = ja)</div><div class="row zustand">' + schalter.map(([f, name]) =>
       `<button class="chip${n[f] ? ' on' : ''}" data-neu="${f}" aria-pressed="${!!n[f]}">${name}</button>`).join('') + '</div>' +
@@ -642,6 +774,8 @@ async function hinzufuegen() {
     await laden();
     const k = karten.find(x => x.id === add.id && x.rh === add.rh); // Zeile kann sich durchs Sortieren verschoben haben
     meldung('Zur Sammlung hinzugefügt ✓');
+    if (k) feierKarte = k;
+    funken($('#hinzufuegen'));
     render();
     if (offen === s && k) { blaettern = [k]; zeigeDetail(k); }
   } catch (e) {
@@ -660,7 +794,7 @@ function punkteIn(punkte, tage, heute = new Date()) {
 function preisKurve(k, cm) {
   if (!k.id) return '';
   const v = verlauf[k.id + '|' + (k.rh ? 1 : 0)];
-  const knoepfe = '<div class="row spannen">' + Object.keys(SPANNEN).map(s =>
+  const knoepfe = '<div class="row spannen" data-tabs="spanne">' + Object.keys(SPANNEN).map(s =>
     `<button class="chip${s === spanne ? ' on' : ''}" data-spanne="${s}">${s}</button>`).join('') + '</div>';
   let inhalt;
   if (!Array.isArray(v)) inhalt = `<p class="klein">${v === 'lädt' ? 'Lade Verlauf …' : cfg ? 'Verlauf nicht erreichbar (offline?)' : ''}</p>`;
@@ -676,7 +810,7 @@ function preisKurve(k, cm) {
       const X = i => (Date.parse(p[i][0]) - t0) / dt * W, Y = w => 8 + (1 - (w - lo) / (hi - lo)) * (H - 16);
       const linie = p.map((x, i) => X(i).toFixed(1) + ',' + Y(x[1]).toFixed(1)).join(' ');
       const diff = werte[werte.length - 1] - werte[0], proz = werte[0] ? diff / werte[0] * 100 : 0;
-      inhalt = `<div class="kopfzeile"><span>${eur(werte[werte.length - 1])}</span><span class="${diff < 0 ? 'runter' : ''}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))} (${diff >= 0 ? '+' : '−'}${Math.abs(proz).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></div>` +
+      inhalt = `<div class="kopfzeile"><span>${zahlSpan('v-preis', werte[werte.length - 1], 'eur')}</span><span class="${diff < 0 ? 'runter' : ''}">${zahlSpan('v-diff', diff, 'pm')} (${zahlSpan('v-proz', proz, 'pz')})</span></div>` +
         `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Preisverlauf ${spanne}: von ${eur(werte[0])} auf ${eur(werte[werte.length - 1])}" data-punkte='${esc(JSON.stringify(p))}'>` +
         `<line x1="0" x2="${W}" y1="${Y(hi)}" y2="${Y(hi)}" class="gitter"/><line x1="0" x2="${W}" y1="${Y(lo)}" y2="${Y(lo)}" class="gitter"/>` +
         (hatKauf(k) && k.buyPrice >= lo && k.buyPrice <= hi ? `<line x1="0" x2="${W}" y1="${Y(k.buyPrice)}" y2="${Y(k.buyPrice)}" class="kauflinie"/>` : '') +
@@ -719,23 +853,21 @@ document.addEventListener('click', async e => {
   if (!t) return;
   const k = i => karten.find(x => x.i === +i);
   if (t.dataset.design) {
-    merke('design', t.dataset.design);
-    if (t.dataset.design === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t.dataset.design;
-    leiste();
-    return render();
+    merkeTab(t);
+    return wechselDesign(t.dataset.design, t);
   }
-  if (t.dataset.spanne) { spanne = t.dataset.spanne; return zeichneDetail(); }
+  if (t.dataset.spanne) { merkeTab(t); spanne = t.dataset.spanne; return zeichneDetail(); }
   if (t.dataset.spiel) { st.spiel = t.dataset.spiel; merke('ansicht', st); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
-  if (t.dataset.feld) { st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
+  if (t.dataset.feld) { merkeTab(t); st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
   if (t.dataset.merkmal) { const m = offen; m[t.dataset.merkmal] = !m[t.dataset.merkmal]; return vormerken(m, null, { signed: !!m.signed, altered: !!m.altered }); }
   if (t.dataset.neu) { merkeNeu(); scan.neu[t.dataset.neu] = !scan.neu[t.dataset.neu]; return zeichneScan(); }
-  if (t.dataset.neublatt) { merkeNeu(); scan.neu.sheet = t.dataset.neublatt; return zeichneScan(); }
-  if (t.dataset.zustand) { scan.zustand = +t.dataset.zustand; return zeichneScan(); }
+  if (t.dataset.neublatt) { merkeTab(t); merkeNeu(); scan.neu.sheet = t.dataset.neublatt; return zeichneScan(); }
+  if (t.dataset.zustand) { merkeTab(t); scan.zustand = +t.dataset.zustand; return zeichneScan(); }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
-    case 'kspeichern': return kaufen();
-    case 'kunbekannt': return kaufen(true);
+    case 'kspeichern': return kaufen(false, t);
+    case 'kunbekannt': return kaufen(true, t);
     case 'start': if (history.state?.liste) return history.back(); ansicht = 'start'; return render();
     case 'scan': case 'nochmal': return $('#foto').click();
     case 'hinzu': {
