@@ -352,7 +352,10 @@ function render() {
   let zeigen = imBlatt.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
   zeigen = zeigen.slice().sort(SORTIER[st.sort]);
   sichtbar = zeigen;
-  main.innerHTML = zeigen.length ? '<div class="grid">' + zeigen.map(k =>
+  const exportLeiste = st.modus === 'Fehlt' && zeigen.length
+    ? `<div class="export-leiste"><span class="klein">${zeigen.length === 1 ? '1 offene Karte' : zeigen.length + ' offene Karten'}</span><button class="chip" id="offene-export">Offene exportieren</button></div>`
+    : '';
+  main.innerHTML = zeigen.length ? exportLeiste + '<div class="grid">' + zeigen.map(k =>
     `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
     (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
     (k.rh ? `<span class="rh">${k.game === 'magic' ? 'Foil' : 'RH'}</span>` : '') +
@@ -841,8 +844,451 @@ document.addEventListener('pointerdown', zeigePunkt);
 // Gibt es dieselbe Karte auch als Reverse Holo? Dann bekommt die normale Version ein „Normal“-Schild.
 const hatRhVariante = k => karten.some(x => x.rh && x.sheet === k.sheet && x.code === k.code && x.num === k.num);
 
+// ---------- Offene Karten als Bild exportieren ----------
+let exp = null;
+const setNamen = {};   // Cache für volle Set-Namen (z. B. „Paldeas Schicksale“)
+const bildCache = {};  // Cache für CORS-geladene Kartenbilder in dieser Sitzung
+
+function exportEinst() {
+  return Object.assign({ spalten: 5, format: 'png', stil: '', untertitel: {} }, lese('export'));
+}
+function merkeExport() {
+  if (!exp) return;
+  const e = exportEinst();
+  e.spalten = exp.spalten;
+  e.format = exp.format;
+  e.stil = exp.stil;
+  e.untertitel[exp.spiel] = exp.untertitel;
+  merke('export', e);
+}
+
+function standardUntertitel(spiel) {
+  return spiel === 'magic' ? 'Auf Englisch · mindestens Near Mint' : 'Auf Deutsch · mindestens Excellent, lieber Near Mint';
+}
+
+function aktuellesDesign() {
+  const d = lese('design') || 'system';
+  return d === 'dark' || (d === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dunkel' : 'hell';
+}
+
+function oeffneExport() {
+  const liste = sichtbar.slice();
+  if (!liste.length) return;
+  if (!offen) history.pushState({ detail: 1 }, '');
+  const e = exportEinst();
+  const blattName = st.blatt === 'Alle' ? '' : st.blatt.replace(/^(Pokémon|Magic)\s+/, '');
+  const spielName = SPIELE[st.spiel] || 'Karten';
+  exp = {
+    export: true,
+    spiel: st.spiel,
+    blatt: blattName,
+    liste,
+    titel: blattName ? `Jens sucht noch folgende ${spielName}-Karten (${blattName})` : `Jens sucht noch folgende ${spielName}-Karten`,
+    untertitel: e.untertitel?.[st.spiel] ?? standardUntertitel(st.spiel),
+    spalten: Math.min(5, Math.max(3, Number(e.spalten) || 5)),
+    format: e.format === 'jpeg' ? 'jpeg' : 'png',
+    stil: e.stil === 'hell' || e.stil === 'dunkel' ? e.stil : aktuellesDesign(),
+    status: 'Lade Kartenbilder …',
+    fertig: false,
+    canvas: null,
+  };
+  offen = exp;
+  $('#dtitel').textContent = 'Offene exportieren';
+  $('#dpos').textContent = liste.length + (liste.length === 1 ? ' Karte' : ' Karten');
+  $('#detail').classList.add('offen');
+  $('#detail').scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+  zeichneExportMaske();
+  ladeExportDaten(exp);
+}
+
+function kannDateienTeilen() {
+  try {
+    return !!navigator.canShare && navigator.canShare({ files: [new File([''], 'test.png', { type: 'image/png' })] });
+  } catch { return false; }
+}
+
+function zeichneExportMaske() {
+  const s = exp;
+  const maxSpalten = Math.min(5, s.liste.length);
+  const spaltenZeile = maxSpalten >= 3
+    ? `<label>Karten nebeneinander</label><div class="row" data-tabs="exp-spalten">${[3, 4, 5].filter(n => n <= Math.max(3, maxSpalten)).map(n =>
+        `<button class="chip${s.spalten === n ? ' on' : ''}" data-exp-spalten="${n}">${n} Spalten</button>`).join('')}</div>`
+    : '';
+  $('#dbody').innerHTML = `<div class="export-form">
+    <div class="export-vorschau"><canvas id="exp-canvas"></canvas><div class="export-status klein" id="exp-status">${esc(s.status)}</div></div>
+    <label>Überschrift<input id="exp-titel" value="${esc(s.titel)}" autocomplete="off"></label>
+    <label>Hinweis (Sprache, Zustand …)<input id="exp-unter" value="${esc(s.untertitel)}" autocomplete="off"></label>
+    ${spaltenZeile}
+    <div class="export-optionen">
+      <div><label>Aussehen</label><div class="row" data-tabs="exp-stil">${[['hell', 'Hell'], ['dunkel', 'Dunkel']].map(([w, n]) =>
+        `<button class="chip${s.stil === w ? ' on' : ''}" data-exp-stil="${w}">${n}</button>`).join('')}</div></div>
+      <div><label>Format</label><div class="row" data-tabs="exp-format">${[['png', 'PNG'], ['jpeg', 'JPEG']].map(([w, n]) =>
+        `<button class="chip${s.format === w ? ' on' : ''}" data-exp-format="${w}">${n}</button>`).join('')}</div></div>
+    </div>
+    <button class="haupt" id="exp-speichern">In Galerie speichern</button>
+    ${kannDateienTeilen() ? '<button class="zweit" id="exp-teilen">Direkt teilen</button>' : ''}
+    <p class="klein export-hinweis" id="exp-hinweis"></p>
+  </div>`;
+  gleiteTabs($('#dbody'));
+  zeichneExportBild();
+}
+
+function setSchluessel(k) {
+  if (!k.id) return '';
+  return k.game === 'magic' ? 'magic:' + (k.id.split('/')[0] || '').trim().toLowerCase()
+    : 'pokemon:' + k.id.replace(/-[^-]+$/, '');
+}
+
+async function ladeCorsBild(url) {
+  if (!url) return null;
+  if (url in bildCache) return bildCache[url];
+  try {
+    const r = await fetch(url, { mode: 'cors', signal: AbortSignal.timeout(12000) });
+    if (!r.ok) { bildCache[url] = null; return null; }
+    const blob = await r.blob();
+    let img = null;
+    if (typeof createImageBitmap === 'function') {
+      try { img = await createImageBitmap(blob); } catch {}
+    }
+    if (!img) {
+      img = await new Promise((ok, err) => {
+        const i = new Image(), u = URL.createObjectURL(blob);
+        i.onload = () => { URL.revokeObjectURL(u); ok(i); };
+        i.onerror = () => { URL.revokeObjectURL(u); err(); };
+        i.src = u;
+      });
+    }
+    bildCache[url] = img;
+    return img;
+  } catch {
+    bildCache[url] = null;
+    return null;
+  }
+}
+
+async function ladeSetName(k) {
+  if (info[k.id]?.set) return info[k.id].set;
+  const key = setSchluessel(k);
+  if (!key) return '';
+  if (key in setNamen) return setNamen[key];
+  const [spiel, sid] = key.split(':');
+  if (!sid) return '';
+  try {
+    const res = spiel === 'magic' ? await scry('sets/' + encodeURIComponent(sid)) : await tcg('de/sets/' + encodeURIComponent(sid));
+    setNamen[key] = res?.name || '';
+  } catch {
+    setNamen[key] = '';
+  }
+  return setNamen[key];
+}
+
+async function ladeExportDaten(s) {
+  try { await document.fonts.ready; } catch {}
+  const mitBild = s.liste.filter(k => k.img);
+  let geladen = 0;
+  const aktualisiereStatus = txt => {
+    s.status = txt;
+    const el = $('#exp-status');
+    if (offen === s && el) el.textContent = txt;
+  };
+  // Set-Namen einmal pro Set nachladen
+  const setAufgaben = [];
+  const gesehen = new Set();
+  for (const k of s.liste) {
+    const key = setSchluessel(k);
+    if (key && !info[k.id]?.set && !(key in setNamen) && !gesehen.has(key)) {
+      gesehen.add(key);
+      setAufgaben.push(ladeSetName(k));
+    }
+  }
+  // Bilder in kleinen Gruppen laden, damit die Verbindung flüssig bleibt
+  const bilderAufgaben = mitBild.slice();
+  const arbeiter = Array.from({ length: Math.min(6, bilderAufgaben.length) }, async () => {
+    while (bilderAufgaben.length && offen === s) {
+      const k = bilderAufgaben.shift();
+      await ladeCorsBild(k.img);
+      geladen++;
+      aktualisiereStatus(`Lade Kartenbilder (${geladen} / ${mitBild.length}) …`);
+    }
+  });
+  await Promise.all([...arbeiter, ...setAufgaben]);
+  if (offen !== s) return;
+  s.fertig = true;
+  const fehlend = mitBild.filter(k => !bildCache[k.img]).length;
+  aktualisiereStatus(fehlend ? `Vorschau bereit (${fehlend} ${fehlend === 1 ? 'Bild' : 'Bilder'} als Platzhalter)` : 'Vorschau bereit');
+  zeichneExportBild();
+}
+
+function rundeEcke(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); }
+  else {
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+}
+
+function umbruch(ctx, text, maxW) {
+  const worte = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!worte.length) return [];
+  const zeilen = [];
+  let aktuell = worte[0];
+  for (let i = 1; i < worte.length; i++) {
+    const test = aktuell + ' ' + worte[i];
+    if (ctx.measureText(test).width <= maxW) aktuell = test;
+    else { zeilen.push(aktuell); aktuell = worte[i]; }
+  }
+  zeilen.push(aktuell);
+  return zeilen;
+}
+
+function kuerzeText(ctx, text, maxW) {
+  const t = String(text || '');
+  if (ctx.measureText(t).width <= maxW) return t;
+  let a = 0, b = t.length;
+  while (a < b) {
+    const m = (a + b + 1) >> 1;
+    if (ctx.measureText(t.slice(0, m) + '…').width <= maxW) a = m;
+    else b = m - 1;
+  }
+  return t.slice(0, Math.max(1, a)) + '…';
+}
+
+function zeichneExportBild() {
+  const s = exp, canvas = $('#exp-canvas');
+  if (!s || !canvas) return;
+  const pal = s.stil === 'dunkel'
+    ? { bg: '#111111', card: '#111111', line: '#FFFFFF', text: '#FFFFFF', muted: '#CCCCCC', accent: '#E5483B', ph: '#2A2A2A' }
+    : { bg: '#FFFFFF', card: '#FFFFFF', line: '#111111', text: '#111111', muted: '#444444', accent: '#D7372B', ph: '#EEEEEE' };
+  const n = s.liste.length;
+  const cols = Math.max(1, Math.min(s.spalten, n));
+  const rows = Math.ceil(n / cols);
+  const pad = 44, gap = 18, cardW = 260, cardPad = 10, imgW = cardW - cardPad * 2;
+  const imgH = Math.round(imgW * 88 / 63);
+  const textH = 88, cardH = cardPad + imgH + textH;
+  const gridW = cols * cardW + (cols - 1) * gap;
+  const W = Math.max(760, pad * 2 + gridW);
+  const kopfW = W - pad * 2;
+
+  const ctx = canvas.getContext('2d');
+  // Kopfzeilen-Höhe anhand umgebrochener Texte berechnen
+  ctx.font = '700 36px "Space Grotesk", system-ui, sans-serif';
+  const titelZeilen = umbruch(ctx, s.titel || 'Offene Karten', kopfW);
+  ctx.font = '400 19px "Space Mono", ui-monospace, monospace';
+  const unterZeilen = umbruch(ctx, s.untertitel, kopfW);
+  const kopfH = 12 + pad + titelZeilen.length * 44 + (unterZeilen.length ? 10 + unterZeilen.length * 28 : 0) + 46;
+  const fussH = 66;
+  const H = kopfH + rows * cardH + (rows - 1) * gap + fussH + 24;
+
+  // Sicherheitsgrenze für mobile Browser (max. ~14 Megapixel)
+  const flaeche = W * H;
+  const skala = flaeche > 14e6 ? Math.sqrt(14e6 / flaeche) : 1;
+  canvas.width = Math.round(W * skala);
+  canvas.height = Math.round(H * skala);
+  ctx.setTransform(skala, 0, 0, skala, 0, 0);
+
+  // Hintergrund & roter Akzentbalken oben
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = pal.accent;
+  ctx.fillRect(0, 0, W, 10);
+
+  // Kopfzeile
+  let y = 10 + pad;
+  ctx.fillStyle = pal.text;
+  ctx.textBaseline = 'top';
+  ctx.font = '700 36px "Space Grotesk", system-ui, sans-serif';
+  titelZeilen.forEach(z => { ctx.fillText(z, pad, y); y += 44; });
+
+  if (unterZeilen.length) {
+    y += 8;
+    ctx.fillStyle = pal.muted;
+    ctx.font = '400 19px "Space Mono", ui-monospace, monospace';
+    unterZeilen.forEach(z => { ctx.fillText(z, pad, y); y += 28; });
+  }
+
+  // Zähler + Trennlinie
+  y += 14;
+  ctx.fillStyle = pal.accent;
+  ctx.font = '700 15px "Space Mono", ui-monospace, monospace';
+  const anzahlTxt = (n === 1 ? '1 OFFENE KARTE' : n + ' OFFENE KARTEN') + (s.blatt ? ' · ' + s.blatt.toUpperCase() : '');
+  ctx.fillText(anzahlTxt, pad, y);
+  ctx.fillStyle = pal.muted;
+  ctx.textAlign = 'right';
+  ctx.fillText('STAND ' + deDatum(heuteIso()), W - pad, y);
+  ctx.textAlign = 'left';
+
+  y += 26;
+  ctx.fillStyle = pal.line;
+  ctx.fillRect(pad, y, kopfW, 3);
+
+  // Karten-Raster (zentriert, falls weniger Karten als Mindestbreite)
+  const startX = Math.round((W - gridW) / 2);
+  const startY = kopfH;
+  s.liste.forEach((k, idx) => {
+    const col = idx % cols, row = Math.floor(idx / cols);
+    const x = startX + col * (cardW + gap);
+    const cy = startY + row * (cardH + gap);
+
+    // Kartenkachel (eckig, 2px Rahmen wie in der App)
+    ctx.fillStyle = pal.card;
+    ctx.fillRect(x, cy, cardW, cardH);
+    ctx.strokeStyle = pal.line;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, cy + 1, cardW - 2, cardH - 2);
+
+    const ix = x + cardPad, iy = cy + cardPad;
+    // Holo-Rahmen bei Reverse Holo / Foil
+    if (k.rh) {
+      const grad = ctx.createLinearGradient(ix, iy, ix + imgW, iy + imgH);
+      grad.addColorStop(0, '#ff6ec7');
+      grad.addColorStop(0.25, '#ffd86e');
+      grad.addColorStop(0.5, '#6effa8');
+      grad.addColorStop(0.75, '#6ec8ff');
+      grad.addColorStop(1, '#b46eff');
+      ctx.fillStyle = grad;
+      ctx.fillRect(ix - 4, iy - 4, imgW + 8, imgH + 8);
+    }
+
+    // Kartenbild oder Platzhalter
+    const bild = k.img ? bildCache[k.img] : null;
+    ctx.save();
+    rundeEcke(ctx, ix, iy, imgW, imgH, 8);
+    ctx.clip();
+    ctx.fillStyle = pal.ph;
+    ctx.fillRect(ix, iy, imgW, imgH);
+    if (bild) {
+      const bw = bild.width, bh = bild.height;
+      const ziel = imgW / imgH, quelle = bw / bh;
+      let sx = 0, sy = 0, sw = bw, sh = bh;
+      if (quelle > ziel) { sw = bh * ziel; sx = (bw - sw) / 2; }
+      else { sh = bw / ziel; sy = (bh - sh) / 2; }
+      ctx.drawImage(bild, sx, sy, sw, sh, ix, iy, imgW, imgH);
+    } else {
+      ctx.fillStyle = pal.muted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 18px "Space Grotesk", system-ui, sans-serif';
+      const pz = umbruch(ctx, k.name, imgW - 24).slice(0, 3);
+      pz.forEach((z, j) => ctx.fillText(z, ix + imgW / 2, iy + imgH / 2 - (pz.length - 1) * 12 + j * 24 - 14));
+      ctx.font = '400 15px "Space Mono", ui-monospace, monospace';
+      ctx.fillText([k.code, k.num].filter(Boolean).join(' '), ix + imgW / 2, iy + imgH / 2 + pz.length * 14 + 6);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+    }
+    ctx.restore();
+
+    // Varianten-Schild oben links (Reverse Holo / Foil / Normal)
+    const schild = (txt, bx, by, rot) => {
+      ctx.font = '700 13px "Space Mono", ui-monospace, monospace';
+      const tw = ctx.measureText(txt).width;
+      const bw = tw + 14, bh = 24;
+      ctx.fillStyle = rot ? pal.accent : pal.card;
+      ctx.fillRect(bx, by, bw, bh);
+      if (!rot) {
+        ctx.strokeStyle = pal.line;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+      }
+      ctx.fillStyle = rot ? '#FFFFFF' : pal.text;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, bx + 7, by + bh / 2 + 1);
+      ctx.textBaseline = 'top';
+    };
+    if (k.rh) schild(k.game === 'magic' ? 'FOIL' : 'REVERSE HOLO', ix + 6, iy + 6, true);
+    else if (hatRhVariante(k)) schild('NORMAL', ix + 6, iy + 6, false);
+    if (besonders(k)) schild(besonders(k).toUpperCase(), ix + 6, iy + imgH - 30, true);
+
+    // Beschriftung unter dem Bild: Name, Set-Name, Set-Kürzel + Nummer
+    let ty = iy + imgH + 10;
+    ctx.fillStyle = pal.text;
+    ctx.font = '700 19px "Space Grotesk", system-ui, sans-serif';
+    ctx.fillText(kuerzeText(ctx, k.name, imgW), ix, ty);
+    ty += 25;
+
+    const setName = info[k.id]?.set || setNamen[setSchluessel(k)] || '';
+    const codeNum = [k.code, k.num].filter(Boolean).join(' ');
+    ctx.fillStyle = pal.muted;
+    if (setName) {
+      ctx.font = '400 13px "Space Mono", ui-monospace, monospace';
+      ctx.fillText(kuerzeText(ctx, setName, imgW), ix, ty);
+      ty += 19;
+    }
+    ctx.font = '700 14px "Space Mono", ui-monospace, monospace';
+    ctx.fillText(kuerzeText(ctx, codeNum, imgW), ix, ty);
+  });
+
+  // Fußzeile
+  const fy = startY + rows * cardH + (rows - 1) * gap + 24;
+  ctx.save();
+  ctx.strokeStyle = pal.line;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(pad, fy);
+  ctx.lineTo(W - pad, fy);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = pal.muted;
+  ctx.font = '400 14px "Space Mono", ui-monospace, monospace';
+  const links = [SPIELE[s.spiel], s.blatt].filter(Boolean).join(' · ');
+  ctx.fillText(links, pad, fy + 16);
+  ctx.textAlign = 'right';
+  ctx.fillText(heuteIso().split('-').reverse().join('.'), W - pad, fy + 16);
+  ctx.textAlign = 'left';
+
+  s.canvas = canvas;
+}
+
+function exportDateiname() {
+  const teil = t => String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const teile = ['suchliste', teil(SPIELE[exp.spiel]), teil(exp.blatt), heuteIso()].filter(Boolean);
+  return teile.join('-') + (exp.format === 'jpeg' ? '.jpg' : '.png');
+}
+
+function exportBlob() {
+  const mime = exp.format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const qual = exp.format === 'jpeg' ? 0.92 : undefined;
+  return new Promise((ok, err) => exp.canvas.toBlob(b => b ? ok({ blob: b, mime }) : err(new Error('Bild konnte nicht erzeugt werden.')), mime, qual));
+}
+
+async function speichereExport() {
+  if (!exp?.canvas) return;
+  const hinweis = $('#exp-hinweis');
+  try {
+    const { blob } = await exportBlob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = exportDateiname();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    if (hinweis) hinweis.textContent = 'Gespeichert ✓ Zu finden in deiner Galerie / Downloads.';
+  } catch (e) {
+    if (hinweis) hinweis.textContent = 'Speichern fehlgeschlagen: ' + e.message;
+  }
+}
+
+async function teileExport() {
+  if (!exp?.canvas) return;
+  const hinweis = $('#exp-hinweis');
+  try {
+    const { blob, mime } = await exportBlob();
+    const datei = new File([blob], exportDateiname(), { type: mime });
+    await navigator.share({ files: [datei], title: exp.titel });
+  } catch (e) {
+    if (e.name !== 'AbortError' && hinweis) hinweis.textContent = 'Teilen ging nicht: ' + e.message;
+  }
+}
+
 function schliesseDetail() {
   offen = null;
+  exp = null;
   $('#detail').classList.remove('offen');
   document.body.style.overflow = '';
 }
@@ -864,8 +1310,26 @@ document.addEventListener('click', async e => {
   if (t.dataset.neu) { merkeNeu(); scan.neu[t.dataset.neu] = !scan.neu[t.dataset.neu]; return zeichneScan(); }
   if (t.dataset.neublatt) { merkeTab(t); merkeNeu(); scan.neu.sheet = t.dataset.neublatt; return zeichneScan(); }
   if (t.dataset.zustand) { merkeTab(t); scan.zustand = +t.dataset.zustand; return zeichneScan(); }
+  if (t.dataset.expSpalten && exp) {
+    merkeTab(t); exp.spalten = +t.dataset.expSpalten; merkeExport();
+    t.closest('.row').querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b === t));
+    gleiteTabs(t.closest('.row')); return zeichneExportBild();
+  }
+  if (t.dataset.expStil && exp) {
+    merkeTab(t); exp.stil = t.dataset.expStil; merkeExport();
+    t.closest('.row').querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b === t));
+    gleiteTabs(t.closest('.row')); return zeichneExportBild();
+  }
+  if (t.dataset.expFormat && exp) {
+    merkeTab(t); exp.format = t.dataset.expFormat; merkeExport();
+    t.closest('.row').querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b === t));
+    gleiteTabs(t.closest('.row')); return;
+  }
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
   switch (t.id) {
+    case 'offene-export': return oeffneExport();
+    case 'exp-speichern': return speichereExport();
+    case 'exp-teilen': return teileExport();
     case 'kspeichern': return kaufen(false, t);
     case 'kunbekannt': return kaufen(true, t);
     case 'start': if (history.state?.liste) return history.back(); ansicht = 'start'; return render();
@@ -899,6 +1363,11 @@ document.addEventListener('change', e => {
   if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
   if (e.target.id === 'foto' && e.target.files[0]) { scanne(e.target.files[0]); e.target.value = ''; }
 });
+document.addEventListener('input', e => {
+  if (!exp) return;
+  if (e.target.id === 'exp-titel') { exp.titel = e.target.value; zeichneExportBild(); }
+  if (e.target.id === 'exp-unter') { exp.untertitel = e.target.value; merkeExport(); zeichneExportBild(); }
+});
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sform' && $('#sname').value.trim()) sucheHand($('#sname').value); });
 // Handy-Leiste oben (Uhrzeit, Akku) in der Papierfarbe des gewählten Aussehens färben.
 function leiste() { $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); }
@@ -909,7 +1378,7 @@ addEventListener('popstate', () => { if (offen) schliesseDetail(); else if (ansi
 
 function blaettere(schritt) {
   const i = blaettern.indexOf(offen) + schritt;
-  if (offen && !offen.scan && i >= 0 && i < blaettern.length) zeigeDetail(blaettern[i], schritt);
+  if (offen && !offen.scan && !offen.export && i >= 0 && i < blaettern.length) zeigeDetail(blaettern[i], schritt);
 }
 let start = null;
 // Wischen über der Kurve liest Preise ab und blättert nicht weiter
