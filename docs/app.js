@@ -35,6 +35,7 @@ let cfg = lese('cfg');                 // { url, key }
 let karten = lese('karten') || [];     // letzte Antwort von doGet
 let warte = lese('warte') || [];       // Änderungen, die noch nicht in der Tabelle sind
 let st = Object.assign({ blatt: 'Alle', set: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, lese('ansicht'));
+let suchbegriff = '';                  // Live-Suche nach Kartenname (wird nicht dauerhaft gespeichert)
 if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
 let ansicht = cfg ? 'start' : 'setup'; // start = Auswahl Pokémon/Magic + Gesamtstatistik
 const SPIELE = { magic: 'Magic', pokemon: 'Pokémon' }; // Reihenfolge = alphabetisch, auch auf der Startseite
@@ -349,15 +350,39 @@ function render() {
   const imSet = imBlatt.filter(k => st.set === 'Alle' || String(k.code || '').trim() === st.set);
   const setOptionen = `<option value="Alle">Alle Sets (${sets.length})</option>` + sets.map(s =>
     `<option value="${esc(s.code)}"${s.code === st.set ? ' selected' : ''}>${esc(setLabel(s))}</option>`).join('');
-  oben.innerHTML = statistik(imSet, 'liste-' + st.spiel) +
+  oben.innerHTML = '<div id="stats"></div>' +
     (blaetter.length > 2 ? chips(blaetter, 'blatt') + '</div>' : '') +
     chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') + '</div>' +
     '<div class="row filter">' +
     (sets.length > 1 ? `<select id="set" aria-label="Set filtern"${st.set !== 'Alle' ? ' class="aktiv"' : ''}>${setOptionen}</select>` : '') +
-    `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+    `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>` +
+    `<div class="row suchleiste"><input id="suchfeld" type="search" placeholder="Karte nach Name suchen …" autocomplete="off" spellcheck="false" value="${esc(suchbegriff)}"${suchbegriff ? ' class="aktiv"' : ''}>` +
+    `<button type="button" id="suche-weg" aria-label="Suche leeren"${suchbegriff ? '' : ' hidden'}>×</button></div>`;
   ladeFehlendeSetNamen(imBlatt);
 
-  let zeigen = imSet.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
+  renderKarten(imSet);
+  gleiteTabs(oben);
+}
+
+function passtSuche(k, q) {
+  if (!q) return true;
+  const n = String(k.name || '');
+  if (n.toLowerCase().includes(q.toLowerCase())) return true;
+  const qf = flach(q);
+  return !!qf && flach(n).includes(qf);
+}
+
+// Zeichnet nur Statistik + Kartenliste neu, damit das Suchfeld beim Tippen nie den Fokus verliert
+function renderKarten(imSet) {
+  const main = $('#inhalt'), statsEl = $('#stats');
+  if (!imSet) {
+    imSet = karten.filter(k => k.game === st.spiel &&
+      (st.blatt === 'Alle' || k.sheet === st.blatt) &&
+      (st.set === 'Alle' || String(k.code || '').trim() === st.set));
+  }
+  const treffer = suchbegriff ? imSet.filter(k => passtSuche(k, suchbegriff)) : imSet;
+  if (statsEl) { statsEl.innerHTML = statistik(treffer, 'liste-' + st.spiel); zaehleZahlen(statsEl); }
+  let zeigen = treffer.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
   zeigen = zeigen.slice().sort(SORTIER[st.sort]);
   sichtbar = zeigen;
   const exportLeiste = st.modus === 'Fehlt' && zeigen.length
@@ -370,9 +395,7 @@ function render() {
     (besonders(k) ? `<span class="rh sig">${besonders(k)}</span>` : '') +
     '</div>' +
     `<div class="t">${esc(k.name)}</div><div class="s"><span>${esc(k.code)} ${esc(k.num)}</span><span>${gewinn(k) != null ? plusMinus(gewinn(k)) : k.price ? eur(k.price) : ''}</span></div></div>`
-  ).join('') + '</div>' : '<p class="setup klein">Keine Karten in dieser Ansicht.</p>';
-  gleiteTabs(oben);
-  zaehleZahlen(oben);
+  ).join('') + '</div>' : `<p class="setup klein">${suchbegriff ? `Keine Karte mit „${esc(suchbegriff)}“ gefunden.` : 'Keine Karten in dieser Ansicht.'}</p>`;
   weicheBilder(main);
 }
 
@@ -1356,7 +1379,7 @@ document.addEventListener('click', async e => {
     return wechselDesign(t.dataset.design, t);
   }
   if (t.dataset.spanne) { merkeTab(t); spanne = t.dataset.spanne; return zeichneDetail(); }
-  if (t.dataset.spiel) { st.spiel = t.dataset.spiel; merke('ansicht', st); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
+  if (t.dataset.spiel) { suchbegriff = ''; st.spiel = t.dataset.spiel; merke('ansicht', st); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
   if (t.dataset.feld) { merkeTab(t); st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
   if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
   if (t.dataset.merkmal) { const m = offen; m[t.dataset.merkmal] = !m[t.dataset.merkmal]; return vormerken(m, null, { signed: !!m.signed, altered: !!m.altered }); }
@@ -1385,7 +1408,14 @@ document.addEventListener('click', async e => {
     case 'exp-teilen': return teileExport();
     case 'kspeichern': return kaufen(false, t);
     case 'kunbekannt': return kaufen(true, t);
-    case 'start': if (history.state?.liste) return history.back(); ansicht = 'start'; return render();
+    case 'suche-weg': {
+      suchbegriff = '';
+      const f = $('#suchfeld');
+      if (f) { f.value = ''; f.classList.remove('aktiv'); f.focus(); }
+      t.hidden = true;
+      return renderKarten();
+    }
+    case 'start': suchbegriff = ''; if (history.state?.liste) return history.back(); ansicht = 'start'; return render();
     case 'scan': case 'nochmal': return $('#foto').click();
     case 'hinzu': {
       // Karten, die es nur als Foil gibt, sind gleich als Foil vorgewählt
@@ -1418,6 +1448,13 @@ document.addEventListener('change', e => {
   if (e.target.id === 'foto' && e.target.files[0]) { scanne(e.target.files[0]); e.target.value = ''; }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'suchfeld') {
+    suchbegriff = e.target.value.trim();
+    e.target.classList.toggle('aktiv', !!suchbegriff);
+    const weg = $('#suche-weg');
+    if (weg) weg.hidden = !suchbegriff;
+    return renderKarten();
+  }
   if (!exp) return;
   if (e.target.id === 'exp-titel') { exp.titel = e.target.value; zeichneExportBild(); }
   if (e.target.id === 'exp-unter') { exp.untertitel = e.target.value; merkeExport(); zeichneExportBild(); }
