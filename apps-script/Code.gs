@@ -4,6 +4,7 @@
 //                   I TCGdex-ID (Magic: Scryfall "<set>/<nummer>", z. B. neo/123) | J Bild
 //                   K Kaufdatum | L Kaufpreis (trägt der Nutzer über die App ein; „unbekannt“ = habe ich, Preis weiß ich nicht)
 //                   M Signiert | N Gealtert (Ja/leer, über die App; v. a. Magic: von Hand unterschrieben bzw. bemalt/verändert)
+//                   O Anzahl (Zahl ≥ 1 wenn im Besitz, sonst leer) | P Tausch (Anzahl zum Tauschen, sonst leer)
 
 //                   Pokémon-Blatt: davor Spalte A „Kategorie“ (Einzelkarten, Hundekarten, Jens, Morpeko), alles andere eine Spalte weiter rechts.
 
@@ -33,10 +34,18 @@ const kartenId_ = (r, magic) => String(r[8]).trim() || (magic && r[3] && r[4] !=
 
 function updatePrices() {
   const ss = SpreadsheetApp.getActive();
+  const props = PropertiesService.getScriptProperties();
   const heute = {}; // "<TCGdex-ID>|<RH 0/1>" -> Preis, für den Preisverlauf
   // Google bricht ein Script nach 6 Min. ab; ab 4,5 Min. keine Preise mehr holen (Rest behält den alten Preis), damit Verlauf und Sortieren noch laufen
   const schluss = Date.now() + 4.5 * 60e3;
-  blaetter_().forEach(name => {
+  // Bei großen Sammlungen rotieren: dort weitermachen, wo der letzte Lauf wegen Zeitlimit gestoppt hat
+  let liste = blaetter_();
+  const startBlatt = props.getProperty('PRICE_START_SHEET');
+  const startIdx = startBlatt ? liste.indexOf(startBlatt) : -1;
+  if (startIdx > 0) liste = liste.slice(startIdx).concat(liste.slice(0, startIdx));
+  let abgebrochenBei = '';
+  liste.forEach(name => {
+    if (Date.now() > schluss) { if (!abgebrochenBei) abgebrochenBei = name; return; }
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
@@ -45,6 +54,7 @@ function updatePrices() {
     const id = r => kartenId_(r, magic);
     const ids = [...new Set(rows.map(id).filter(Boolean))];
     const cards = fetchCards(ids, magic, schluss);
+    if (Date.now() > schluss && !abgebrochenBei) abgebrochenBei = name;
     const prices = rows.map(r => {
       const c = cards[id(r)];
       const pm = c && c.pricing && c.pricing.cardmarket;
@@ -73,7 +83,10 @@ function updatePrices() {
       }));
     }
   });
+  if (abgebrochenBei) props.setProperty('PRICE_START_SHEET', abgebrochenBei);
+  else props.deleteProperty('PRICE_START_SHEET');
   speichereVerlauf_(heute);
+  leereVerlaufCache_();
   ordnen();
   try { linkDriveImages(); } catch (e) { Logger.log('Drive-Bilder übersprungen: ' + e.message); }
 }
@@ -111,14 +124,91 @@ function ausduennen_(sh) {
   if (rest.length) sh.getRange(2, 1, rest.length, 4).setValues(rest);
 }
 
-// Liest das ganze Blatt; durch das Ausdünnen bleiben es ~66 Zeilen pro Karte und Jahr.
+function leereVerlaufCache_() {
+  try { CacheService.getScriptCache().remove('portfolio_v1'); } catch (_) {}
+}
+
+// Verlauf einer einzelnen Karte: nutzt Cache (6 Std.) und ab 5000 Zeilen TextFinder statt Voll-Scan.
 function getVerlauf(id, rh) {
+  id = String(id).trim().toLowerCase();
+  const cacheKey = 'v1|' + id + '|' + (rh ? 1 : 0);
+  try {
+    const cached = CacheService.getScriptCache().get(cacheKey);
+    if (cached) return JSON.parse(cached);
+  } catch (_) {}
   const sh = SpreadsheetApp.getActive().getSheetByName(VERLAUF);
   if (!sh || sh.getLastRow() < 2) return [];
-  id = String(id).trim().toLowerCase();
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
-    .filter(r => String(r[1]).toLowerCase() === id && (r[2] === 'Ja') === rh && typeof r[3] === 'number')
-    .map(r => [tag_(r[0]), r[3]]);
+  const n = sh.getLastRow() - 1;
+  let punkte;
+  if (n > 5000) {
+    const hits = sh.getRange(2, 2, n, 1).createTextFinder(id).matchEntireCell(true).matchCase(false).findAll();
+    punkte = hits.map(cell => sh.getRange(cell.getRow(), 1, 1, 4).getValues()[0])
+      .filter(r => (r[2] === 'Ja') === rh && typeof r[3] === 'number')
+      .map(r => [tag_(r[0]), r[3]]);
+  } else {
+    punkte = sh.getRange(2, 1, n, 4).getValues()
+      .filter(r => String(r[1]).toLowerCase() === id && (r[2] === 'Ja') === rh && typeof r[3] === 'number')
+      .map(r => [tag_(r[0]), r[3]]);
+  }
+  try { CacheService.getScriptCache().put(cacheKey, JSON.stringify(punkte), 21600); } catch (_) {}
+  return punkte;
+}
+
+// Gesamt-Portfolio-Verlauf aller aktuell besessenen Karten (inkl. Stückzahl) aus dem Blatt „Preisverlauf“.
+// Fehlende Tagespunkte einzelner Karten werden mit dem letzten bekannten Preis fortgeschrieben (Carry-Forward).
+function berechnePortfolio_(cards, verlaufZeilen) {
+  const besitz = {}; // "<id>|<rh>" -> { all, pokemon, magic }
+  cards.forEach(c => {
+    if (!c.owned || !c.id) return;
+    const k = String(c.id).trim().toLowerCase() + '|' + (c.rh ? 1 : 0);
+    const q = c.qty > 0 ? c.qty : 1;
+    if (!besitz[k]) besitz[k] = { all: 0, pokemon: 0, magic: 0 };
+    besitz[k].all += q;
+    if (c.game === 'magic') besitz[k].magic += q;
+    else besitz[k].pokemon += q;
+  });
+  const nachTag = {}; // datum -> { key: preis }
+  verlaufZeilen.forEach(r => {
+    if (typeof r[3] !== 'number') return;
+    const k = String(r[1]).trim().toLowerCase() + '|' + (r[2] === 'Ja' ? 1 : 0);
+    if (!besitz[k]) return;
+    const d = tag_(r[0]);
+    if (!d) return;
+    if (!nachTag[d]) nachTag[d] = {};
+    nachTag[d][k] = r[3];
+  });
+  const tage = Object.keys(nachTag).sort();
+  const aktuell = {};
+  const out = { all: [], pokemon: [], magic: [] };
+  const runden = v => Math.round(v * 100) / 100;
+  tage.forEach(d => {
+    Object.assign(aktuell, nachTag[d]);
+    let sAll = 0, sPok = 0, sMag = 0;
+    let cAll = 0, cPok = 0, cMag = 0;
+    Object.keys(aktuell).forEach(k => {
+      const p = aktuell[k], b = besitz[k];
+      if (b.all) { sAll += p * b.all; cAll++; }
+      if (b.pokemon) { sPok += p * b.pokemon; cPok++; }
+      if (b.magic) { sMag += p * b.magic; cMag++; }
+    });
+    if (cAll) out.all.push([d, runden(sAll)]);
+    if (cPok) out.pokemon.push([d, runden(sPok)]);
+    if (cMag) out.magic.push([d, runden(sMag)]);
+  });
+  return out;
+}
+
+function getPortfolioVerlauf() {
+  try {
+    const cached = CacheService.getScriptCache().get('portfolio_v1');
+    if (cached) return JSON.parse(cached);
+  } catch (_) {}
+  const sh = SpreadsheetApp.getActive().getSheetByName(VERLAUF);
+  if (!sh || sh.getLastRow() < 2) return { all: [], pokemon: [], magic: [] };
+  const zeilen = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+  const out = berechnePortfolio_(getCards(), zeilen);
+  try { CacheService.getScriptCache().put('portfolio_v1', JSON.stringify(out), 21600); } catch (_) {}
+  return out;
 }
 
 // Reverse Holo = Ja -> Cardmarket-Trend der Holo-/Reverse-Variante, sonst normaler Trend.
@@ -240,6 +330,7 @@ function doGet(e) {
   const eigeneUrl = ScriptApp.getService().getUrl();
   if (/\/exec$/.test(eigeneUrl || '')) eigenschaften_().setProperty('URL', eigeneUrl);
   if (e.parameter.verlauf) return json_({ ok: true, punkte: getVerlauf(e.parameter.verlauf, e.parameter.rh === '1') });
+  if (e.parameter.portfolio) return json_({ ok: true, portfolio: getPortfolioVerlauf() });
   return json_({ ok: true, cards: getCards() });
 }
 
@@ -264,9 +355,16 @@ function doPost(e) {
     sh.getRange(row, 1 + o).setValue(d.owned ? 'Ja' : ''); // „Habe ich“ beim Kauf setzt die App, hier zählt ihr letzter Stand
     if (kauf) schreibeKauf_(sh, row, kauf);
     if (d.extra) {
-      spaltenMN_(sh);
+      spaltenZusatz_(sh);
       sh.getRange(row, 13 + o, 1, 2).setValues([[d.extra.signed === true ? 'Ja' : '', d.extra.altered === true ? 'Ja' : '']]);
     }
+    if (d.qty !== undefined || d.trade !== undefined || !d.owned) {
+      spaltenZusatz_(sh);
+      const qty = d.owned ? Math.min(999, Math.max(1, Math.floor(Number(d.qty) || 1))) : '';
+      const trade = d.owned ? Math.min(qty, Math.max(0, Math.floor(Number(d.trade) || 0))) : 0;
+      sh.getRange(row, 15 + o, 1, 2).setValues([[qty, trade > 0 ? trade : '']]);
+    }
+    leereVerlaufCache_();
     return json_({ ok: true });
   } finally {
     lock.releaseLock();
@@ -290,11 +388,13 @@ function schreibeKauf_(sh, row, kauf) {
     .setValues([[kauf[0] ? new Date(j, m - 1, t) : '', kauf[1]]]);
 }
 
-// Spalten M/N (Signiert/Gealtert) anlegen, falls das Blatt sie noch nicht hat
-function spaltenMN_(sh) {
-  const o = versatz_(sh), bis = 14 + o;
+// Spalten M–P (Signiert, Gealtert, Anzahl, Tausch) anlegen, falls das Blatt sie noch nicht hat
+function spaltenZusatz_(sh) {
+  const o = versatz_(sh), bis = 16 + o;
   if (sh.getMaxColumns() < bis) sh.insertColumnsAfter(sh.getMaxColumns(), bis - sh.getMaxColumns());
-  if (!sh.getRange(1, 13 + o).getValue()) sh.getRange(1, 13 + o, 1, 2).setValues([['Signiert', 'Gealtert']]);
+  const kopf = sh.getRange(1, 13 + o, 1, 4).getValues()[0];
+  const soll = ['Signiert', 'Gealtert', 'Anzahl', 'Tausch'];
+  if (soll.some((t, i) => !kopf[i])) sh.getRange(1, 13 + o, 1, 4).setValues([soll.map((t, i) => kopf[i] || t)]);
 }
 
 // ---------- Karten sortieren ----------
@@ -339,8 +439,14 @@ function fuegeHinzu_(a) {
   const check = { code: text_(a.code, 20), num: text_(a.num, 20), rh: a.rh === true };
   const da = findeZeile_(sh, 0, check);
   if (da) {
+    const warBesitz = sh.getRange(da, 1 + o).getValue() === 'Ja';
     sh.getRange(da, 1 + o).setValue('Ja');
+    spaltenZusatz_(sh);
+    const altQty = Number(sh.getRange(da, 15 + o).getValue());
+    const neuQty = warBesitz ? Math.min(999, (altQty >= 1 ? Math.floor(altQty) : 1) + 1) : 1;
+    sh.getRange(da, 15 + o).setValue(neuQty);
     if (!sh.getRange(da, 12 + o).getValue()) schreibeKauf_(sh, da, pruefeKauf_({ date: a.buyDate, price: a.buyPrice }));
+    leereVerlaufCache_();
     return da;
   }
   const name = text_(a.name);
@@ -349,15 +455,19 @@ function fuegeHinzu_(a) {
   const tag = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return ''; const [j, m, t] = d.split('-').map(Number); return new Date(j, m - 1, t); };
   const url = u => /^https:\/\/[^\s"<>]+$/.test(String(u || '')) ? String(u).slice(0, 500) : '';
   const preis = typeof a.price === 'number' && a.price > 0 && a.price < 1e6 ? Math.round(a.price * 100) / 100 : '';
-  spaltenMN_(sh);
+  spaltenZusatz_(sh);
   const row = sh.getLastRow() + 1;
+  const qty = Math.min(999, Math.max(1, Math.floor(Number(a.qty) || 1)));
+  const trade = Math.min(qty, Math.max(0, Math.floor(Number(a.trade) || 0)));
   const zeile = ['Ja', tag(a.date), name, check.code, check.num, check.rh ? 'Ja' : '', preis,
-    url(a.link), text_(a.id, 60), url(a.img), tag(kauf[0]), kauf[1], a.signed === true ? 'Ja' : '', a.altered === true ? 'Ja' : ''];
+    url(a.link), text_(a.id, 60), url(a.img), tag(kauf[0]), kauf[1], a.signed === true ? 'Ja' : '', a.altered === true ? 'Ja' : '',
+    qty, trade > 0 ? trade : ''];
   if (o) zeile.unshift(sh.getName() === a.sheet ? NEUE_KARTEN : text_(a.sheet, 40));
   sh.getRange(row, 1, 1, zeile.length).setValues([zeile]);
   sh.getRange(row, 2 + o).setNumberFormat('dd.MM.yyyy');
   sh.getRange(row, 7 + o).setNumberFormat('#,##0.00 €');
   sh.getRange(row, 11 + o, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']]);
+  leereVerlaufCache_();
   ordnen();
   return findeZeile_(sh, 0, check);
 }
@@ -382,12 +492,15 @@ function getCards() {
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
     const game = istMagic_(name) ? 'magic' : 'pokemon', o = versatz_(sh);
-    sh.getRange(2, 1, n, Math.min(14 + o, sh.getMaxColumns())).getValues().forEach((z, i) => {
+    sh.getRange(2, 1, n, Math.min(16 + o, sh.getMaxColumns())).getValues().forEach((z, i) => {
       const r = z.slice(o);
       if (!r[2]) return;
+      const owned = r[0] === 'Ja';
+      const qty = owned ? (typeof r[14] === 'number' && r[14] >= 1 ? Math.floor(r[14]) : 1) : 0;
+      const trade = owned && typeof r[15] === 'number' && r[15] >= 1 ? Math.min(qty, Math.floor(r[15])) : 0;
       cards.push({
         // sheet = Reihe in der App: Kategorie bzw. Blattname
-        sheet: o ? String(z[0]).trim() || NEUE_KARTEN : name, game, row: i + 2, owned: r[0] === 'Ja', name: r[2], code: String(r[3]),
+        sheet: o ? String(z[0]).trim() || NEUE_KARTEN : name, game, row: i + 2, owned, qty, trade, name: r[2], code: String(r[3]),
         date: r[1] instanceof Date ? Utilities.formatDate(r[1], Session.getScriptTimeZone(), 'yyyy-MM-dd') : '',
         id: kartenId_(r, game === 'magic'),
         num: String(r[4]), rh: r[5] === 'Ja', price: typeof r[6] === 'number' ? r[6] : 0,
@@ -495,5 +608,9 @@ function selfTest() {
   eq(cmMagicLink('https://www.cardmarket.com/en/Magic/Products/Search?referrer=scryfall&searchString=Ponder'),
     'https://www.cardmarket.com/de/Magic/Products/Search?searchString=Ponder', 'Cardmarket-Suche Magic');
   eq([text_('=IMPORTXML(1)'), text_(' Island '), text_('-5')], ["'=IMPORTXML(1)", 'Island', "'-5"], 'Text ohne Formel');
+  eq(berechnePortfolio_(
+    [{ owned: true, id: 'a-1', rh: false, qty: 2, game: 'pokemon' }, { owned: true, id: 'neo/1', rh: true, qty: 1, game: 'magic' }, { owned: false, id: 'b-2', rh: false, qty: 0, game: 'pokemon' }],
+    [['2026-11-01', 'a-1', '', 10], ['2026-11-01', 'neo/1', 'Ja', 5], ['2026-11-02', 'a-1', '', 12], ['2026-11-02', 'b-2', '', 99]]
+  ), { all: [['2026-11-01', 25], ['2026-11-02', 29]], pokemon: [['2026-11-01', 20], ['2026-11-02', 24]], magic: [['2026-11-01', 5], ['2026-11-02', 5]] }, 'Portfolio-Verlauf');
   Logger.log('Selbsttest ok');
 }

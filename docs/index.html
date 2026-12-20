@@ -26,6 +26,7 @@
     <div class="kopf">
       <h1>Sammlung</h1>
       <span>
+        <button class="icon scanknopf" id="manuell-hinzu" aria-label="Karte von Hand suchen und hinzufügen">+</button>
         <button class="icon scanknopf" id="scan" aria-label="Karte scannen">Scan</button>
         <button class="icon" id="neuladen" aria-label="Neu laden">⟳</button>
         <button class="icon" id="einst" aria-label="Einstellungen">⚙︎</button>
@@ -42,6 +43,6 @@
     <div class="dbody" id="dbody"></div>
   </div>
   <input type="file" id="foto" accept="image/*" capture="environment" hidden>
-  <script src="app.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
