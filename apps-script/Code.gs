@@ -297,15 +297,19 @@ function spaltenMN_(sh) {
   if (!sh.getRange(1, 13 + o).getValue()) sh.getRange(1, 13 + o, 1, 2).setValues([['Signiert', 'Gealtert']]);
 }
 
-// ---------- Kategorien sortieren ----------
-// Blöcke nach Kategorie, darin nach Releasedatum alt → neu, dann Name. Ganze Zeilen wandern mit (auch Formate).
-// shortcut: Blöcke stehen alphabetisch (passt zu Einzelkarten, Hundekarten, Jens, Morpeko); eigene Reihenfolge erst, wenn gewünscht.
+// ---------- Karten sortieren ----------
+// Nach Releasedatum alt → neu, dann Name (bei Blättern mit Kategorie-Spalte zuerst nach Kategorie). Ganze Zeilen wandern mit (auch Formate).
 function ordnen() {
   const ss = SpreadsheetApp.getActive();
-  blaetter_().map(n => ss.getSheetByName(n)).filter(sh => versatz_(sh)).forEach(sh => {
+  blaetter_().map(n => ss.getSheetByName(n)).forEach(sh => {
     const n = sh.getLastRow() - 1;
     if (n < 1) return;
-    sh.getRange(2, 1, n, sh.getLastColumn()).sort([{ column: 1, ascending: true }, { column: 3, ascending: true }, { column: 4, ascending: true }]);
+    const o = versatz_(sh);
+    const kriterien = o
+      ? [{ column: 1, ascending: true }, { column: 3, ascending: true }, { column: 4, ascending: true }]
+      : [{ column: 2, ascending: true }, { column: 3, ascending: true }];
+    sh.getRange(2, 1, n, sh.getLastColumn()).sort(kriterien);
+    if (!o) return;
     // Auswahlliste in Spalte A: die festen Kategorien plus alle, die schon in der Tabelle stehen
     const da = sh.getRange(2, 1, n, 1).getValues().map(r => String(r[0]).trim()).filter(Boolean);
     const liste = [...new Set(KATEGORIEN.concat(da))];
@@ -314,12 +318,14 @@ function ordnen() {
   });
 }
 
-// Kategorie oder Datum in der Tabelle von Hand geändert -> gleich neu sortieren.
+// Kategorie oder Releasedatum in der Tabelle von Hand geändert -> gleich neu sortieren.
 // Nur bei Zeilen mit Name, damit eine neue Zeile beim Eintippen nicht wegspringt.
 function onEdit(e) {
   const r = e && e.range, sh = r && r.getSheet();
-  if (!sh || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2 || !versatz_(sh) || [1, 3].indexOf(r.getColumn()) < 0) return;
-  if (sh.getRange(r.getRow(), 4).getValue()) ordnen();
+  if (!sh || KEINE_KARTEN.indexOf(sh.getName()) >= 0 || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2) return;
+  const o = versatz_(sh);
+  if ((o ? [1, 3] : [2]).indexOf(r.getColumn()) < 0) return;
+  if (sh.getRange(r.getRow(), 3 + o).getValue()) ordnen();
 }
 
 // Text aus der App: gekürzt, und nichts, was Google als Formel liest
@@ -352,7 +358,6 @@ function fuegeHinzu_(a) {
   sh.getRange(row, 2 + o).setNumberFormat('dd.MM.yyyy');
   sh.getRange(row, 7 + o).setNumberFormat('#,##0.00 €');
   sh.getRange(row, 11 + o, 1, 2).setNumberFormats([['dd.MM.yyyy', '#,##0.00 €']]);
-  if (!o) return row;
   ordnen();
   return findeZeile_(sh, 0, check);
 }
