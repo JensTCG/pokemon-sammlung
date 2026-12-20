@@ -125,7 +125,7 @@ function ausduennen_(sh) {
 }
 
 function leereVerlaufCache_() {
-  try { CacheService.getScriptCache().remove('portfolio_v1'); } catch (_) {}
+  try { CacheService.getScriptCache().remove('portfolio_v2'); } catch (_) {}
 }
 
 // Verlauf einer einzelnen Karte: nutzt Cache (6 Std.) und ab 5000 Zeilen TextFinder statt Voll-Scan.
@@ -155,59 +155,91 @@ function getVerlauf(id, rh) {
 }
 
 // Gesamt-Portfolio-Verlauf aller aktuell besessenen Karten (inkl. Stückzahl) aus dem Blatt „Preisverlauf“.
-// Fehlende Tagespunkte einzelner Karten werden mit dem letzten bekannten Preis fortgeschrieben (Carry-Forward).
+// Zeigt die echte Preisentwicklung der aktuellen Sammlung:
+// - Karten, die erst später im Preisverlauf auftauchen, starten mit ihrem ersten bekannten Preis (kein künstlicher Sprung von 0 €).
+// - Fehlende Zwischentage werden mit dem letzten bekannten Preis fortgeschrieben (Carry-Forward).
+// - Besessene Karten ohne Verlaufseintrag fließen mit ihrem aktuellen Tabellenpreis als Basis mit ein,
+//   damit der Endwert exakt zur Gesamtsumme auf der Startseite passt.
 function berechnePortfolio_(cards, verlaufZeilen) {
   const besitz = {}; // "<id>|<rh>" -> { all, pokemon, magic }
+  const basis = { all: 0, pokemon: 0, magic: 0 };
   cards.forEach(c => {
-    if (!c.owned || !c.id) return;
-    const k = String(c.id).trim().toLowerCase() + '|' + (c.rh ? 1 : 0);
+    if (!c.owned) return;
     const q = c.qty > 0 ? c.qty : 1;
-    if (!besitz[k]) besitz[k] = { all: 0, pokemon: 0, magic: 0 };
+    const g = c.game === 'magic' ? 'magic' : 'pokemon';
+    if (!c.id) {
+      if (c.price > 0) { basis.all += c.price * q; basis[g] += c.price * q; }
+      return;
+    }
+    const k = String(c.id).trim().toLowerCase() + '|' + (c.rh ? 1 : 0);
+    if (!besitz[k]) besitz[k] = { all: 0, pokemon: 0, magic: 0, price: c.price || 0 };
     besitz[k].all += q;
-    if (c.game === 'magic') besitz[k].magic += q;
-    else besitz[k].pokemon += q;
+    besitz[k][g] += q;
+    if (c.price > 0) besitz[k].price = c.price;
   });
+
   const nachTag = {}; // datum -> { key: preis }
+  const ersterPreis = {}; // key -> { datum, preis }
+  const tageProSpiel = { all: new Set(), pokemon: new Set(), magic: new Set() };
   verlaufZeilen.forEach(r => {
     if (typeof r[3] !== 'number') return;
     const k = String(r[1]).trim().toLowerCase() + '|' + (r[2] === 'Ja' ? 1 : 0);
-    if (!besitz[k]) return;
+    const b = besitz[k];
+    if (!b) return;
     const d = tag_(r[0]);
     if (!d) return;
     if (!nachTag[d]) nachTag[d] = {};
     nachTag[d][k] = r[3];
+    if (!ersterPreis[k] || d < ersterPreis[k].datum) ersterPreis[k] = { datum: d, preis: r[3] };
+    tageProSpiel.all.add(d);
+    if (b.pokemon) tageProSpiel.pokemon.add(d);
+    if (b.magic) tageProSpiel.magic.add(d);
   });
-  const tage = Object.keys(nachTag).sort();
+
+  // Startzustand vor dem ersten Tag:
+  // - Karten mit Verlauf: erster bekannter Preis (Backfill -> keine künstlichen Sprünge)
+  // - Karten ohne Verlauf: aktueller Tabellenpreis als konstante Basis
   const aktuell = {};
+  Object.keys(besitz).forEach(k => {
+    const b = besitz[k];
+    if (ersterPreis[k]) {
+      aktuell[k] = ersterPreis[k].preis;
+    } else if (b.price > 0) {
+      basis.all += b.price * b.all;
+      basis.pokemon += b.price * b.pokemon;
+      basis.magic += b.price * b.magic;
+    }
+  });
+
+  const tage = Object.keys(nachTag).sort();
   const out = { all: [], pokemon: [], magic: [] };
   const runden = v => Math.round(v * 100) / 100;
   tage.forEach(d => {
     Object.assign(aktuell, nachTag[d]);
-    let sAll = 0, sPok = 0, sMag = 0;
-    let cAll = 0, cPok = 0, cMag = 0;
+    let sAll = basis.all, sPok = basis.pokemon, sMag = basis.magic;
     Object.keys(aktuell).forEach(k => {
       const p = aktuell[k], b = besitz[k];
-      if (b.all) { sAll += p * b.all; cAll++; }
-      if (b.pokemon) { sPok += p * b.pokemon; cPok++; }
-      if (b.magic) { sMag += p * b.magic; cMag++; }
+      if (b.all) sAll += p * b.all;
+      if (b.pokemon) sPok += p * b.pokemon;
+      if (b.magic) sMag += p * b.magic;
     });
-    if (cAll) out.all.push([d, runden(sAll)]);
-    if (cPok) out.pokemon.push([d, runden(sPok)]);
-    if (cMag) out.magic.push([d, runden(sMag)]);
+    if (tageProSpiel.all.size >= 2 && tageProSpiel.all.has(d)) out.all.push([d, runden(sAll)]);
+    if (tageProSpiel.pokemon.size >= 2 && tageProSpiel.pokemon.has(d)) out.pokemon.push([d, runden(sPok)]);
+    if (tageProSpiel.magic.size >= 2 && tageProSpiel.magic.has(d)) out.magic.push([d, runden(sMag)]);
   });
   return out;
 }
 
 function getPortfolioVerlauf() {
   try {
-    const cached = CacheService.getScriptCache().get('portfolio_v1');
+    const cached = CacheService.getScriptCache().get('portfolio_v2');
     if (cached) return JSON.parse(cached);
   } catch (_) {}
   const sh = SpreadsheetApp.getActive().getSheetByName(VERLAUF);
   if (!sh || sh.getLastRow() < 2) return { all: [], pokemon: [], magic: [] };
   const zeilen = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
   const out = berechnePortfolio_(getCards(), zeilen);
-  try { CacheService.getScriptCache().put('portfolio_v1', JSON.stringify(out), 21600); } catch (_) {}
+  try { CacheService.getScriptCache().put('portfolio_v2', JSON.stringify(out), 21600); } catch (_) {}
   return out;
 }
 
@@ -609,8 +641,22 @@ function selfTest() {
     'https://www.cardmarket.com/de/Magic/Products/Search?searchString=Ponder', 'Cardmarket-Suche Magic');
   eq([text_('=IMPORTXML(1)'), text_(' Island '), text_('-5')], ["'=IMPORTXML(1)", 'Island', "'-5"], 'Text ohne Formel');
   eq(berechnePortfolio_(
-    [{ owned: true, id: 'a-1', rh: false, qty: 2, game: 'pokemon' }, { owned: true, id: 'neo/1', rh: true, qty: 1, game: 'magic' }, { owned: false, id: 'b-2', rh: false, qty: 0, game: 'pokemon' }],
-    [['2026-11-01', 'a-1', '', 10], ['2026-11-01', 'neo/1', 'Ja', 5], ['2026-11-02', 'a-1', '', 12], ['2026-11-02', 'b-2', '', 99]]
-  ), { all: [['2026-11-01', 25], ['2026-11-02', 29]], pokemon: [['2026-11-01', 20], ['2026-11-02', 24]], magic: [['2026-11-01', 5], ['2026-11-02', 5]] }, 'Portfolio-Verlauf');
+    [
+      { owned: true, id: 'a-1', rh: false, qty: 2, game: 'pokemon', price: 12 },
+      { owned: true, id: 'neo/1', rh: true, qty: 1, game: 'magic', price: 5 },
+      { owned: true, id: '', rh: false, qty: 1, game: 'pokemon', price: 20 },
+      { owned: false, id: 'b-2', rh: false, qty: 0, game: 'pokemon', price: 99 },
+    ],
+    [
+      ['2026-11-01', 'a-1', '', 10],
+      ['2026-11-02', 'a-1', '', 12],
+      ['2026-11-02', 'neo/1', 'Ja', 5],
+      ['2026-11-02', 'b-2', '', 99],
+    ]
+  ), {
+    all: [['2026-11-01', 45], ['2026-11-02', 49]],
+    pokemon: [['2026-11-01', 40], ['2026-11-02', 44]],
+    magic: [],
+  }, 'Portfolio-Verlauf mit Backfill & Basis');
   Logger.log('Selbsttest ok');
 }
