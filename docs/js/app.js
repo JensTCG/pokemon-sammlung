@@ -43,9 +43,31 @@ const SORTIER = {
 let cfg = lese('cfg');
 let karten = lese('karten') || [];
 let warte = lese('warte') || [];
-let st = Object.assign({ blatt: 'Alle', set: 'Alle', modus: 'Alle', sort: 'Alt → neu', spalten: 3 }, lese('ansicht'));
-if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
-if (![2, 3, 4].includes(Number(st.spalten))) st.spalten = 3;
+const standardFilter = () => ({ blatt: 'Alle', set: 'Alle', modus: 'Alle', sort: 'Alt → neu', spalten: 3 });
+const bereinigeFilter = f => {
+  const out = Object.assign(standardFilter(), f);
+  if (!(out.sort in SORTIER)) out.sort = 'Alt → neu';
+  if (![2, 3, 4].includes(Number(out.spalten))) out.spalten = 3;
+  return out;
+};
+const gespeicherteAnsicht = lese('ansicht') || {};
+const filterProSpiel = {};
+Object.keys(SPIELE).forEach(g => {
+  const quelle = gespeicherteAnsicht.spiele?.[g]
+    || (!gespeicherteAnsicht.spiele && gespeicherteAnsicht.spiel === g ? gespeicherteAnsicht : null);
+  filterProSpiel[g] = bereinigeFilter(quelle);
+});
+let aktivesSpiel = SPIELE[gespeicherteAnsicht.spiel] ? gespeicherteAnsicht.spiel : '';
+const merkeAnsicht = () => merke('ansicht', { spiel: aktivesSpiel, spiele: filterProSpiel });
+let st = aktivesSpiel ? filterProSpiel[aktivesSpiel] : standardFilter();
+st.spiel = aktivesSpiel;
+function waehleSpiel(g) {
+  aktivesSpiel = SPIELE[g] ? g : '';
+  if (aktivesSpiel && !filterProSpiel[aktivesSpiel]) filterProSpiel[aktivesSpiel] = standardFilter();
+  st = aktivesSpiel ? filterProSpiel[aktivesSpiel] : standardFilter();
+  st.spiel = aktivesSpiel;
+  merkeAnsicht();
+}
 let filterOffen = false;
 let suchbegriff = '';
 const merkeOrt = a => { try { sessionStorage.setItem('sammlung.ort', a); } catch {} };
@@ -660,9 +682,9 @@ document.addEventListener('click', async e => {
   if (t.dataset.spanne) { merkeTab(t); spanne = t.dataset.spanne; return zeichneDetail(); }
   if (t.dataset.portTab) { merkeTab(t); portfolioTab = t.dataset.portTab; return render(); }
   if (t.dataset.portSpanne) { merkeTab(t); portfolioSpanne = t.dataset.portSpanne; return render(); }
-  if (t.dataset.spiel) { suchbegriff = ''; filterOffen = false; st.spiel = t.dataset.spiel; merke('ansicht', st); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
-  if (t.dataset.feld) { merkeTab(t); st[t.dataset.feld] = t.dataset.wert; merke('ansicht', st); return render(); }
-  if (t.dataset.spalten) { merkeTab(t); st.spalten = +t.dataset.spalten; merke('ansicht', st); return render(); }
+  if (t.dataset.spiel) { suchbegriff = ''; filterOffen = false; waehleSpiel(t.dataset.spiel); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
+  if (t.dataset.feld) { merkeTab(t); st[t.dataset.feld] = t.dataset.wert; merkeAnsicht(); return render(); }
+  if (t.dataset.spalten) { merkeTab(t); st.spalten = +t.dataset.spalten; merkeAnsicht(); return render(); }
   if (t.dataset.besitz !== undefined) { merkeTab(t); return schalteBesitz(t.dataset.besitz === '1', t); }
   if (t.dataset.menge) return aendereMenge(t.dataset.menge, +t.dataset.delta);
   if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
@@ -727,8 +749,8 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('change', e => {
-  if (e.target.id === 'set') { st.set = e.target.value; merke('ansicht', st); render(); }
-  if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
+  if (e.target.id === 'set') { st.set = e.target.value; merkeAnsicht(); render(); }
+  if (e.target.id === 'sort') { st.sort = e.target.value; merkeAnsicht(); render(); }
   if (e.target.id === 'foto' && e.target.files[0]) { scanne(e.target.files[0]); e.target.value = ''; }
 });
 

@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien und Kartenbilder offline verfügbar machen.
 // App-Dateien: erst Netz (damit Updates sofort ankommen), nach 4 s oder offline aus dem Cache.
 // Kartenbilder: einmal geladen, dann aus dem Cache (mit Obergrenze und automatischer Bereinigung).
-const CACHE = 'sammlung-v50';
+const CACHE = 'sammlung-v51';
 const BILDER = 'sammlung-bilder'; // bleibt über App-Versionen hinweg erhalten
 const MAX_BILDER = 1500;
 const DATEIEN = [
