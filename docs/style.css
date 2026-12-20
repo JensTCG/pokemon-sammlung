@@ -100,6 +100,11 @@ dd { margin:0; }
 /* Startseite: Filter-Knöpfe füllen jede Zeile ganz aus, Schrift etwas größer. */
 header .row > :not(.tab-gleiter) { flex:1 1 auto; text-align:center; font-size:16px; padding:7px 9px; }
 header .row select { font-size:15px; padding:7px 6px; }
+header .row.filter { margin-top:8px; padding-top:0; border-top:0; flex-wrap:nowrap; }
+header .row.filter select { min-width:0; text-align:left; text-overflow:ellipsis; }
+header .row.filter #set { flex:1 1 0; }
+header .row.filter #sort { flex:0 0 auto; }
+select.aktiv { border-color:var(--accent); color:var(--accent); font-weight:700; }
 /* Preisverlauf: dünne Tintenlinie, Gitter nur für hoch/tief. */
 .kurvebox { margin:14px 0; padding:12px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); }
 .ktitel { color:var(--muted); font-size:20px; }

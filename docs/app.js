@@ -34,7 +34,7 @@ const SORTIER = {
 let cfg = lese('cfg');                 // { url, key }
 let karten = lese('karten') || [];     // letzte Antwort von doGet
 let warte = lese('warte') || [];       // Änderungen, die noch nicht in der Tabelle sind
-let st = Object.assign({ blatt: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, lese('ansicht'));
+let st = Object.assign({ blatt: 'Alle', set: 'Alle', modus: 'Alle', sort: 'Alt → neu' }, lese('ansicht'));
 if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
 let ansicht = cfg ? 'start' : 'setup'; // start = Auswahl Pokémon/Magic + Gesamtstatistik
 const SPIELE = { magic: 'Magic', pokemon: 'Pokémon' }; // Reihenfolge = alphabetisch, auch auf der Startseite
@@ -344,12 +344,20 @@ function render() {
   const blaetter = ['Alle', ...new Set(imSpiel.map(k => k.sheet))];
   if (!blaetter.includes(st.blatt)) st.blatt = 'Alle';
   const imBlatt = imSpiel.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
-  oben.innerHTML = statistik(imBlatt, 'liste-' + st.spiel) +
+  const sets = sammleSets(imBlatt);
+  if (st.set !== 'Alle' && !sets.some(s => s.code === st.set)) st.set = 'Alle';
+  const imSet = imBlatt.filter(k => st.set === 'Alle' || String(k.code || '').trim() === st.set);
+  const setOptionen = `<option value="Alle">Alle Sets (${sets.length})</option>` + sets.map(s =>
+    `<option value="${esc(s.code)}"${s.code === st.set ? ' selected' : ''}>${esc(setLabel(s))}</option>`).join('');
+  oben.innerHTML = statistik(imSet, 'liste-' + st.spiel) +
     (blaetter.length > 2 ? chips(blaetter, 'blatt') + '</div>' : '') +
-    chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') +
+    chips(['Alle', 'Fehlt', 'Habe ich'], 'modus') + '</div>' +
+    '<div class="row filter">' +
+    (sets.length > 1 ? `<select id="set" aria-label="Set filtern"${st.set !== 'Alle' ? ' class="aktiv"' : ''}>${setOptionen}</select>` : '') +
     `<select id="sort" aria-label="Sortierung">${Object.keys(SORTIER).map(s => `<option${s === st.sort ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+  ladeFehlendeSetNamen(imBlatt);
 
-  let zeigen = imBlatt.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
+  let zeigen = imSet.filter(k => st.modus === 'Alle' || (st.modus === 'Fehlt') !== k.owned);
   zeigen = zeigen.slice().sort(SORTIER[st.sort]);
   sichtbar = zeigen;
   const exportLeiste = st.modus === 'Fehlt' && zeigen.length
@@ -846,8 +854,53 @@ const hatRhVariante = k => karten.some(x => x.rh && x.sheet === k.sheet && x.cod
 
 // ---------- Offene Karten als Bild exportieren ----------
 let exp = null;
-const setNamen = {};   // Cache für volle Set-Namen (z. B. „Paldeas Schicksale“)
+const setNamen = lese('setNamen') || {}; // Cache für volle Set-Namen (z. B. „Paldeas Schicksale“)
+const setGeprueft = new Set();           // verhindert doppelte Anfragen je Set in dieser Sitzung
 const bildCache = {};  // Cache für CORS-geladene Kartenbilder in dieser Sitzung
+
+function sammleSets(liste) {
+  const m = new Map();
+  liste.forEach(k => {
+    const code = String(k.code || '').trim();
+    if (!code) return;
+    let e = m.get(code);
+    if (!e) { e = { code, anzahl: 0, karte: k }; m.set(code, e); }
+    e.anzahl++;
+    if (!e.karte.id && k.id) e.karte = k;
+  });
+  return [...m.values()].sort((a, b) => a.code.localeCompare(b.code, 'de'));
+}
+
+function setNameFuer(k) {
+  return info[k.id]?.set || setNamen[setSchluessel(k)] || '';
+}
+
+function setLabel(s) {
+  const name = setNameFuer(s.karte);
+  return (name ? `${s.code} · ${name}` : s.code) + ` (${s.anzahl})`;
+}
+
+// Fehlende Set-Namen einmalig im Hintergrund nachladen und danach die Auswahl-Beschriftung aktualisieren
+function ladeFehlendeSetNamen(liste) {
+  if (!navigator.onLine) return;
+  const offenSets = [];
+  for (const k of liste) {
+    const key = setSchluessel(k);
+    if (!key || info[k.id]?.set || setNamen[key] || setGeprueft.has(key)) continue;
+    setGeprueft.add(key);
+    offenSets.push(ladeSetName(k));
+  }
+  if (!offenSets.length) return;
+  Promise.all(offenSets).then(() => {
+    const sel = $('#set');
+    if (!sel || ansicht !== 'liste' || document.activeElement === sel) return;
+    const aktuell = sel.value;
+    const imBlatt = karten.filter(k => k.game === st.spiel && (st.blatt === 'Alle' || k.sheet === st.blatt));
+    const sets = sammleSets(imBlatt);
+    sel.innerHTML = `<option value="Alle">Alle Sets (${sets.length})</option>` + sets.map(s =>
+      `<option value="${esc(s.code)}"${s.code === aktuell ? ' selected' : ''}>${esc(setLabel(s))}</option>`).join('');
+  });
+}
 
 function exportEinst() {
   return Object.assign({ spalten: 5, format: 'png', stil: '', untertitel: {} }, lese('export'));
@@ -877,13 +930,15 @@ function oeffneExport() {
   if (!offen) history.pushState({ detail: 1 }, '');
   const e = exportEinst();
   const blattName = st.blatt === 'Alle' ? '' : st.blatt.replace(/^(Pokémon|Magic)\s+/, '');
+  const setName = st.set === 'Alle' ? '' : (setNameFuer(liste[0]) || st.set);
+  const bereich = [blattName, setName].filter(Boolean).join(' · ');
   const spielName = SPIELE[st.spiel] || 'Karten';
   exp = {
     export: true,
     spiel: st.spiel,
-    blatt: blattName,
+    blatt: bereich,
     liste,
-    titel: blattName ? `Jens sucht noch folgende ${spielName}-Karten (${blattName})` : `Jens sucht noch folgende ${spielName}-Karten`,
+    titel: bereich ? `Jens sucht noch folgende ${spielName}-Karten (${bereich})` : `Jens sucht noch folgende ${spielName}-Karten`,
     untertitel: e.untertitel?.[st.spiel] ?? standardUntertitel(st.spiel),
     spalten: Math.min(5, Math.max(3, Number(e.spalten) || 5)),
     format: e.format === 'jpeg' ? 'jpeg' : 'png',
@@ -971,16 +1026,14 @@ async function ladeSetName(k) {
   if (info[k.id]?.set) return info[k.id].set;
   const key = setSchluessel(k);
   if (!key) return '';
-  if (key in setNamen) return setNamen[key];
+  if (setNamen[key]) return setNamen[key];
   const [spiel, sid] = key.split(':');
   if (!sid) return '';
   try {
     const res = spiel === 'magic' ? await scry('sets/' + encodeURIComponent(sid)) : await tcg('de/sets/' + encodeURIComponent(sid));
-    setNamen[key] = res?.name || '';
-  } catch {
-    setNamen[key] = '';
-  }
-  return setNamen[key];
+    if (res?.name) { setNamen[key] = res.name; merke('setNamen', setNamen); }
+  } catch {}
+  return setNamen[key] || '';
 }
 
 async function ladeExportDaten(s) {
@@ -1360,6 +1413,7 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'set') { st.set = e.target.value; merke('ansicht', st); render(); }
   if (e.target.id === 'sort') { st.sort = e.target.value; merke('ansicht', st); render(); }
   if (e.target.id === 'foto' && e.target.files[0]) { scanne(e.target.files[0]); e.target.value = ''; }
 });
