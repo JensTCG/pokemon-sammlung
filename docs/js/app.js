@@ -48,7 +48,9 @@ if (!(st.sort in SORTIER)) st.sort = 'Alt → neu';
 if (![2, 3, 4].includes(Number(st.spalten))) st.spalten = 3;
 let filterOffen = false;
 let suchbegriff = '';
-let ansicht = cfg ? 'start' : 'setup';
+const merkeOrt = a => { try { sessionStorage.setItem('sammlung.ort', a); } catch {} };
+const letzterOrt = (() => { try { return sessionStorage.getItem('sammlung.ort'); } catch { return null; } })();
+let ansicht = cfg ? (letzterOrt === 'liste' && SPIELE[st.spiel] ? 'liste' : 'start') : 'setup';
 let offen = null;
 let feierKarte = null;
 let sichtbar = [], blaettern = [];
@@ -382,6 +384,7 @@ function render() {
 
   if (ansicht === 'start' || !SPIELE[st.spiel]) {
     ansicht = 'start';
+    merkeOrt('start');
     $('h1').textContent = 'Sammlung';
     oben.innerHTML = '';
     main.innerHTML = '<div class="setup start"><div class="spiele">' + Object.keys(SPIELE).map(g =>
@@ -395,6 +398,7 @@ function render() {
     return;
   }
 
+  merkeOrt('liste');
   $('h1').innerHTML = `<button id="start" aria-label="Zurück zur Übersicht">‹ ${SPIELE[st.spiel]}</button>`;
   const imSpiel = karten.filter(k => k.game === st.spiel);
   const blaetter = ['Alle', ...new Set(imSpiel.map(k => k.sheet))];

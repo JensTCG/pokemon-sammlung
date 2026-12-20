@@ -10,7 +10,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { color-scheme:dark; --bg:#111111; --card:#111111; --line:#FFFFFF; --text:#FFFFFF; --muted:#CCCCCC; --accent:#E5483B; --err:#E5483B; --ph:#2A2A2A; } }
 :root[data-theme=dark] { color-scheme:dark; --bg:#111111; --card:#111111; --line:#FFFFFF; --text:#FFFFFF; --muted:#CCCCCC; --accent:#E5483B; --err:#E5483B; --ph:#2A2A2A; }
 * { box-sizing:border-box; }
-html, body { background:var(--bg); }
+html, body { background:var(--bg); overscroll-behavior-y:none; }
 body { margin:0; color:var(--text); font:16px/1.4 'Space Grotesk', system-ui, sans-serif; }
 /* Kleine Hinweise in Schreibmaschinen-Schrift, wie bei Podboard */
 .stats, .klein, .setup label, .kauf label, #sync, #meldung, dt, .achse, .ktitel, #dpos, .links a small { font-family:var(--mono); }
@@ -72,7 +72,7 @@ select { flex:none; background:var(--card); color:var(--text); border:2px solid 
 .cols-4 .c .s { font-size:11px; }
 .c .s span:first-child { overflow:hidden; text-overflow:ellipsis; }
 
-#detail { position:fixed; inset:0; z-index:5; background:var(--bg); overflow-y:auto; opacity:0; transform:translateY(18px) scale(.98); pointer-events:none; visibility:hidden; transition:opacity .22s cubic-bezier(.22, 1, .36, 1), transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .24s; }
+#detail { position:fixed; inset:0; z-index:5; background:var(--bg); overflow-y:auto; overscroll-behavior:contain; opacity:0; transform:translateY(18px) scale(.98); pointer-events:none; visibility:hidden; transition:opacity .22s cubic-bezier(.22, 1, .36, 1), transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .24s; }
 #detail.offen { opacity:1; transform:none; pointer-events:auto; visibility:visible; transition:opacity .22s cubic-bezier(.22, 1, .36, 1), transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s; }
 .dtop { display:flex; align-items:center; gap:8px; padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top)); background:var(--bg); border-bottom:2px solid var(--line); }
 .dtop button { background:none; border:0; font-size:30px; line-height:1; padding:4px 10px; }
