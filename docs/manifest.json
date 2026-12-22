@@ -1,6 +1,6 @@
 {
-  "name": "Sammlung",
-  "short_name": "Sammlung",
+  "name": "Magic-Sammlung",
+  "short_name": "Magic",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

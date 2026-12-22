@@ -16,45 +16,33 @@ Von Hand: Inhalt von `Code.gs` komplett in den Editor kopieren. Die alte Datei `
 3. Bereitstellen und Zugriff erlauben.
 
 ## 3. Handy verbinden
-1. Tabelle neu laden. Oben erscheint das Menü **Pokémon-App**.
-2. **Pokémon-App → Einrichten / Verbindung anzeigen** → QR-Code erscheint.
+1. Tabelle neu laden. Oben erscheint das Menü **Magic-App**.
+2. **Magic-App → Einrichten / Verbindung anzeigen** → QR-Code erscheint.
 3. Mit der Handy-Kamera scannen → die App öffnet sich in Chrome → **Verbinden** tippen.
 4. Chrome-Menü **⋮ → App installieren** (oder „Zum Startbildschirm hinzufügen“ → **Installieren**).
 
 ## Bedienung
-- **+ unten rechts** am Bild = habe ich (wird grün ✓). Nochmal tippen = fehlt wieder.
-- **Bild antippen** = Kartenseite: große Karte in Farbe, Set, Seltenheit, Illustrator, Preis, Knopf „Habe ich“,
-  Links zu Limitless und Cardmarket. Zurück mit ‹ oder der Zurück-Taste.
-- Oben: Reihe, Alle/Fehlt/Habe ich, Sortierung. ⟳ = neu laden, ⚙︎ = Verbindung.
+- **Bild antippen** = Kartenseite: große Karte in Farbe, Set, Seltenheit, Illustrator, Preis, Besitz/Anzahl/Tausch, Kaufdaten, Preisverlauf und Link zu Cardmarket. Zurück mit ‹ oder der Zurück-Taste.
+- Oben: Suche, Filter (Reihe, Alle/Fehlt/Habe ich/Tausch, Set, Sortierung, Spalten). + = von Hand suchen, Scan = Kamera, ⟳ = neu laden, ⚙︎ = Einstellungen.
 - Ohne Netz funktioniert die App weiter; Änderungen werden gespeichert, sobald wieder Netz da ist.
 
 ## Preise
-Jede Nacht automatisch (wird beim ersten „Einrichten“ angelegt). Sofort: Menü **Pokémon-App → Preise jetzt aktualisieren**.
+Jede Nacht automatisch (wird beim ersten „Einrichten“ angelegt). Sofort: Menü **Magic-App → Preise jetzt aktualisieren**.
 
 ## Eigene Bilder
-Bilder in den **Drive-Unterordner der Reihe** legen (Jens.TCG / Karten Sammlung / Morpeko usw.).
-Der **Dateiname** sagt, welche Karte: `<Set Code> <Nummer>` wie in der Tabelle.
+Bilder in den **Drive-Unterordner des Blatts** legen (z. B. Jens.TCG / Karten Sammlung / Magic).
+Der **Dateiname** sagt, welche Karte: `<Set Code> <Nummer>` wie in der Tabelle (z. B. `SLD 2144.jpg`, `NEO 58.png`).
 
-| Ordner | Dateiname | Karte |
-|---|---|---|
-| Einzelkarten | `G1.jpg` | Mistys Tränen |
-| Einzelkarten | `G2.jpg` | Kogas Ninjatrick |
-| Morpeko | `SWSH 287.jpg`, `SWSH 288.jpg`, `SWSH 289.jpg`, `SWSH 290.jpg` | Morpeko V-UNION |
-| Morpeko | `SHF SV44.jpg` | Morpeko (Glitzer-Tresor) |
-
-- Endung egal (.jpg, .png, .webp). Eigenes Reverse-Holo-Foto: `PAF 74 RH.jpg`. Ein eigenes Foto ersetzt auch ein TCGdex-Bild.
-- **Freigabe:** jeden der vier Unterordner (Einzelkarten, Hundekarten, Jens, Morpeko) einmal auf **„Jeder mit dem Link: Betrachter“** stellen
+- Endung egal (.jpg, .png, .webp). Eigenes Foil-Foto: `SLD 2144 FOIL.jpg`. Ein eigenes Foto ersetzt auch ein Scryfall-Bild.
+- **Freigabe:** den Unterordner einmal auf **„Jeder mit dem Link: Betrachter“** stellen
   (Rechtsklick → Freigeben → Allgemeiner Zugriff). Sonst kann die App die Fotos nicht anzeigen. Die Tabelle bleibt privat.
-- Danach Menü **Pokémon-App → Eigene Bilder aus Drive übernehmen** (passiert sonst nachts automatisch).
+- Danach Menü **Magic-App → Eigene Bilder aus Drive übernehmen** (passiert sonst nachts automatisch).
 
 ## Neue Karten
-Am einfachsten per Scan in der App. Steht die Karte schon in der Tabelle, wird nur „In Besitz“ gesetzt.
-Neue Pokémon-Karten landen in **Einzelkarten**, außer der Name passt zu einer Karte in einer anderen Kategorie
-(z. B. „Arkani“ → Hundekarten). Die Kategorie kannst du vor dem Hinzufügen in der App oder später in Spalte A ändern.
+Am einfachsten per Scan oder `+` in der App. Steht die Karte schon in der Tabelle, wird „In Besitz“ gesetzt bzw. die Anzahl erhöht.
 
-Von Hand: Zeile unten anfügen. Im Blatt **Pokémon** steht in Spalte A die Kategorie (Auswahlliste), die TCGdex-ID in Spalte J
-(z. B. `sv05-155`), dann kommen Preis und Bild automatisch. Im Blatt **Magic** gibt es keine Kategorie-Spalte.
+Von Hand: Zeile unten anfügen. Es reicht die Scryfall-ID in Spalte I (z. B. `sld/2144`), dann werden Releasedatum, Name, Preis, Cardmarket-Link und Bild automatisch von Scryfall ergänzt.
 
 ## Sortierung
-Das Pokémon-Blatt wird automatisch sortiert: Blöcke nach Kategorie, darin nach Releasedatum von alt nach neu.
-Das passiert nach jedem Hinzufügen, nachts, wenn du Kategorie oder Datum änderst, und über **Pokémon-App → Jetzt sortieren**.
+Alle Kartenblätter werden automatisch sortiert: nach Releasedatum von alt nach neu, dann nach Name.
+Das passiert nach jedem Hinzufügen, nachts, wenn du das Datum änderst, und über **Magic-App → Jetzt sortieren**.

@@ -1,7 +1,7 @@
 'use strict';
 import {
   $, esc, deDatum, heuteIso, lese, merke,
-  besonders, setSchluessel, SPIELE, kartenTrade,
+  besonders, setSchluessel, kartenTrade,
 } from './utils.js';
 import { info, setNamen, bildCache, setNameFuer, ladeSetName, ladeCorsBild } from './api.js';
 import { gleiteTabs } from './anim.js';
@@ -31,13 +31,12 @@ export function merkeExport() {
   e.spalten = exp.spalten;
   e.format = exp.format;
   e.stil = exp.stil;
-  e.untertitel[exp.spiel + (exp.tausch ? ':tausch' : '')] = exp.untertitel;
+  e.untertitel['magic' + (exp.tausch ? ':tausch' : '')] = exp.untertitel;
   merke('export', e);
 }
 
-function standardUntertitel(spiel, tausch) {
-  if (tausch) return spiel === 'magic' ? 'Englisch · Zustand auf Anfrage' : 'Deutsch · Zustand auf Anfrage';
-  return spiel === 'magic' ? 'Auf Englisch · mindestens Near Mint' : 'Auf Deutsch · mindestens Excellent, lieber Near Mint';
+function standardUntertitel(tausch) {
+  return tausch ? 'Englisch · Zustand auf Anfrage' : 'Auf Englisch · mindestens Near Mint';
 }
 
 function aktuellesDesign() {
@@ -45,15 +44,15 @@ function aktuellesDesign() {
   return d === 'dark' || (d === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dunkel' : 'hell';
 }
 
-function standardTitel(spielName, bereich, tausch) {
+function standardTitel(bereich, tausch) {
   const name = String(lese('exportName') || '').trim();
   const klammer = bereich ? ` (${bereich})` : '';
   if (tausch) {
-    return name ? `${name} bietet folgende ${spielName}-Karten zum Tauschen${klammer}`
-      : `Tauschliste ${spielName}${klammer}`;
+    return name ? `${name} bietet folgende Magic-Karten zum Tauschen${klammer}`
+      : `Tauschliste Magic${klammer}`;
   }
-  return name ? `${name} sucht noch folgende ${spielName}-Karten${klammer}`
-    : `Gesuchte ${spielName}-Karten${klammer}`;
+  return name ? `${name} sucht noch folgende Magic-Karten${klammer}`
+    : `Gesuchte Magic-Karten${klammer}`;
 }
 
 export function oeffneExport() {
@@ -63,19 +62,17 @@ export function oeffneExport() {
   const st = ctx.getState();
   const tausch = st.modus === 'Tausch';
   const e = exportEinst();
-  const blattName = st.blatt === 'Alle' ? '' : st.blatt.replace(/^(Pokémon|Magic)\s+/, '');
+  const blattName = st.blatt === 'Alle' ? '' : st.blatt.replace(/^Magic\s+/, '');
   const setName = st.set === 'Alle' ? '' : (setNameFuer(liste[0]) || st.set);
   const bereich = [blattName, setName].filter(Boolean).join(' · ');
-  const spielName = SPIELE[st.spiel] || 'Karten';
-  const unterKey = st.spiel + (tausch ? ':tausch' : '');
+  const unterKey = 'magic' + (tausch ? ':tausch' : '');
   exp = {
     export: true,
     tausch,
-    spiel: st.spiel,
     blatt: bereich,
     liste,
-    titel: standardTitel(spielName, bereich, tausch),
-    untertitel: e.untertitel?.[unterKey] ?? standardUntertitel(st.spiel, tausch),
+    titel: standardTitel(bereich, tausch),
+    untertitel: e.untertitel?.[unterKey] ?? standardUntertitel(tausch),
     spalten: Math.min(5, Math.max(3, Number(e.spalten) || 5)),
     format: e.format === 'jpeg' ? 'jpeg' : 'png',
     stil: e.stil === 'hell' || e.stil === 'dunkel' ? e.stil : aktuellesDesign(),
@@ -329,7 +326,7 @@ export function zeichneExportBild() {
       ctx2.fillText(txt, rx + 7, by + bh / 2 + 1);
       ctx2.textBaseline = 'top';
     };
-    if (k.rh) schild(k.game === 'magic' ? 'FOIL' : 'REVERSE HOLO', ix + 6, iy + 6, true);
+    if (k.rh) schild('FOIL', ix + 6, iy + 6, true);
     else if (ctx.hatRhVariante(k)) schild('NORMAL', ix + 6, iy + 6, false);
     if (s.tausch && kartenTrade(k) > 1) schild('×' + kartenTrade(k), ix + imgW - 6, iy + 6, false, true);
     if (besonders(k)) schild(besonders(k).toUpperCase(), ix + 6, iy + imgH - 30, true);
@@ -365,7 +362,7 @@ export function zeichneExportBild() {
 
   ctx2.fillStyle = pal.muted;
   ctx2.font = '400 14px "Space Mono", ui-monospace, monospace';
-  const links = [SPIELE[s.spiel], s.blatt].filter(Boolean).join(' · ');
+  const links = ['Magic', s.blatt].filter(Boolean).join(' · ');
   ctx2.fillText(links, pad, fy + 16);
   ctx2.textAlign = 'right';
   ctx2.fillText(heuteIso().split('-').reverse().join('.'), W - pad, fy + 16);
@@ -376,7 +373,7 @@ export function zeichneExportBild() {
 
 function exportDateiname() {
   const teil = t => String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const teile = [exp.tausch ? 'tauschliste' : 'suchliste', teil(SPIELE[exp.spiel]), teil(exp.blatt), heuteIso()].filter(Boolean);
+  const teile = [exp.tausch ? 'tauschliste' : 'suchliste', 'magic', teil(exp.blatt), heuteIso()].filter(Boolean);
   return teile.join('-') + (exp.format === 'jpeg' ? '.jpg' : '.png');
 }
 

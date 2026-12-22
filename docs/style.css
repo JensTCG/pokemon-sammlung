@@ -1,4 +1,4 @@
-/* Klarer Stil wie Podboard: weißes Papier, gerade schwarze Linien, eckig, Rot nur für Auswahl. Bunt nur das Reverse-Holo. */
+/* Klarer Stil wie Podboard: weißes Papier, gerade schwarze Linien, eckig, Rot nur für Auswahl. Bunt nur der Foil-Rand. */
 @font-face { font-family:'Space Grotesk'; src:url('schrift/SpaceGrotesk.ttf') format('truetype'); font-weight:300 700; font-display:swap; }
 /* Das €-Zeichen von Space Mono ist kleiner als die Ziffern: € deshalb aus Space Grotesk, alles andere aus Space Mono */
 @font-face { font-family:'Space Mono'; src:url('schrift/SpaceMono-Regular.ttf') format('truetype'); font-weight:400; font-display:swap; unicode-range:U+0000-20AB, U+20AD-10FFFF; }
@@ -183,12 +183,10 @@ button.c { font:inherit; text-align:left; color:var(--text); }
 .suche input { flex:1; min-width:0; background:var(--card); color:var(--text); border:2px solid var(--line); border-radius:var(--krakel); padding:10px; font:inherit; font-size:18px; }
 .zustand { margin-top:6px; }
 .zustand .chip { flex:1; font-size:18px; padding:8px 4px; }
-/* Startseite: zwei große Kacheln Pokémon/Magic (wie Podboard), darunter Gesamt- und Einzelstatistik */
-.spiele { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:18px; }
-button.spiel { aspect-ratio:1; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); color:var(--text); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
-/* Schrift wächst mit der Kachel (cqi = % der Kachelbreite), „Pokémon“ passt auch auf schmalen Handys */
-button.spiel { min-width:0; container-type:inline-size; }
-button.spiel span { font-size:min(40px, 16cqi); font-weight:700; text-align:center; }
+/* Startseite: großer Knopf zur Magic-Sammlung, darunter Übersicht und Wertentwicklung */
+button.spiel { width:100%; padding:24px 16px; margin-bottom:18px; border:2px solid var(--line); border-radius:var(--krakel); background:var(--card); color:var(--text); display:flex; align-items:center; justify-content:space-between; gap:10px; }
+button.spiel span { font-size:28px; font-weight:700; }
+button.spiel small { font-family:var(--mono); font-size:15px; color:var(--muted); }
 .start h2 { margin:6px 0 0; }
 .start h3 { font-size:21px; font-weight:700; margin:14px 0 0; }
 h1 button { all:inherit; cursor:pointer; }

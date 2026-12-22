@@ -1,13 +1,13 @@
 'use strict';
-// Sammlung (Pokémon + Magic) – Hauptmodul.
+// Magic-Sammlung – Hauptmodul.
 // Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
-// beides kommt per QR-Code aus der Tabelle („Pokémon-App → Einrichten“) und wird nur auf diesem Gerät gespeichert.
+// beides kommt per QR-Code aus der Tabelle („Magic-App → Einrichten“) und wird nur auf diesem Gerät gespeichert.
 
 import {
   $, esc, eur, pz, deDatum, flach, debounce,
-  lese, merke, hatKauf, gewinn, plusMinus, besonders, varName,
+  lese, merke, hatKauf, gewinn, plusMinus, besonders,
   kartenQty, kartenTrade, cmLink, cmInfo,
-  SPIELE, UNBEKANNT, URL_MUSTER, setSchluessel,
+  UNBEKANNT, URL_MUSTER, setSchluessel,
 } from './utils.js';
 import {
   holeJson, info, setNamen, setGeprueft,
@@ -20,7 +20,7 @@ import {
 import { renderKurve, initChartPointer } from './chart.js';
 import {
   initScanner, getScan, resetScan, scanne, sucheHand,
-  oeffneManuelleSuche, wechselScanSpiel, zeigeAuswahl, zeigeKarte,
+  oeffneManuelleSuche, zeigeAuswahl, zeigeKarte,
   zeichneScan, merkeNeu, starteHinzufuegen, hinzufuegen,
 } from './scanner.js';
 import {
@@ -41,8 +41,8 @@ const SORTIER = {
 };
 
 let cfg = lese('cfg');
-let karten = lese('karten') || [];
-let warte = lese('warte') || [];
+let karten = (lese('karten') || []).filter(k => k.game !== 'pokemon');
+let warte = (lese('warte') || []).filter(w => w.game !== 'pokemon');
 const standardFilter = () => ({ blatt: 'Alle', set: 'Alle', modus: 'Alle', sort: 'Alt → neu', spalten: 3 });
 const bereinigeFilter = f => {
   const out = Object.assign(standardFilter(), f);
@@ -51,28 +51,13 @@ const bereinigeFilter = f => {
   return out;
 };
 const gespeicherteAnsicht = lese('ansicht') || {};
-const filterProSpiel = {};
-Object.keys(SPIELE).forEach(g => {
-  const quelle = gespeicherteAnsicht.spiele?.[g]
-    || (!gespeicherteAnsicht.spiele && gespeicherteAnsicht.spiel === g ? gespeicherteAnsicht : null);
-  filterProSpiel[g] = bereinigeFilter(quelle);
-});
-let aktivesSpiel = SPIELE[gespeicherteAnsicht.spiel] ? gespeicherteAnsicht.spiel : '';
-const merkeAnsicht = () => merke('ansicht', { spiel: aktivesSpiel, spiele: filterProSpiel });
-let st = aktivesSpiel ? filterProSpiel[aktivesSpiel] : standardFilter();
-st.spiel = aktivesSpiel;
-function waehleSpiel(g) {
-  aktivesSpiel = SPIELE[g] ? g : '';
-  if (aktivesSpiel && !filterProSpiel[aktivesSpiel]) filterProSpiel[aktivesSpiel] = standardFilter();
-  st = aktivesSpiel ? filterProSpiel[aktivesSpiel] : standardFilter();
-  st.spiel = aktivesSpiel;
-  merkeAnsicht();
-}
+const st = bereinigeFilter(gespeicherteAnsicht.spiele?.magic || gespeicherteAnsicht);
+const merkeAnsicht = () => merke('ansicht', st);
 let filterOffen = false;
 let suchbegriff = '';
 const merkeOrt = a => { try { sessionStorage.setItem('sammlung.ort', a); } catch {} };
 const letzterOrt = (() => { try { return sessionStorage.getItem('sammlung.ort'); } catch { return null; } })();
-let ansicht = cfg ? (letzterOrt === 'liste' && SPIELE[st.spiel] ? 'liste' : 'start') : 'setup';
+let ansicht = cfg ? (letzterOrt === 'liste' ? 'liste' : 'start') : 'setup';
 let offen = null;
 let feierKarte = null;
 let sichtbar = [], blaettern = [];
@@ -80,9 +65,8 @@ const verlauf = {};
 let spanne = '1M';
 
 // Gesamt-Portfolio-Verlauf (Startseite)
-let portfolio = lese('portfolio'); // { all: [...], pokemon: [...], magic: [...] } | null
+let portfolio = lese('portfolio'); // [[datum, wert], ...] | null
 let portfolioStatus = '';
-let portfolioTab = 'all';
 let portfolioSpanne = '1M';
 
 let bilderVorgeladen = false;
@@ -107,14 +91,13 @@ ausLink();
 addEventListener('hashchange', () => { if (ausLink()) render(); });
 
 // ---------- Verbindung & Sync ----------
-const schluessel = k => k.check ? (k.game ? [k.game, k.check.code, k.check.num, !!k.check.rh].join('|') : k.sheet + '|' + k.row)
-  : [k.game, k.code, k.num, !!k.rh].join('|');
-const finde = w => karten.find(k => schluessel(k) === schluessel(w) || (!w.game && k.sheet + '|' + k.row === schluessel(w)));
+const schluessel = k => k.check ? [k.sheet, k.check.code, k.check.num, !!k.check.rh].join('|')
+  : [k.sheet, k.code, k.num, !!k.rh].join('|');
+const finde = w => karten.find(k => schluessel(k) === schluessel(w) || (k.sheet === w.sheet && k.row === w.row));
 
 function nummerieren() {
   karten.forEach((k, i) => {
     k.i = i;
-    k.game ||= 'pokemon';
     k.qty = k.owned ? Math.max(1, Math.floor(Number(k.qty) || 1)) : 0;
     k.trade = k.owned ? Math.min(k.qty, Math.max(0, Math.floor(Number(k.trade) || 0))) : 0;
   });
@@ -123,7 +106,7 @@ function nummerieren() {
 async function laden(c = cfg) {
   const d = await holeJson(c.url + '?key=' + encodeURIComponent(c.key));
   if (!d.ok) throw new Error(d.error);
-  karten = d.cards;
+  karten = (d.cards || []).filter(k => k.game !== 'pokemon');
   nummerieren();
   // Noch nicht gesendete Änderungen wieder drüberlegen
   warte.forEach(w => {
@@ -148,7 +131,7 @@ async function ladePortfolio(erzwingen = false) {
   try {
     const d = await holeJson(cfg.url + '?key=' + encodeURIComponent(cfg.key) + '&portfolio=1');
     if (d.ok && d.portfolio) {
-      portfolio = d.portfolio;
+      portfolio = Array.isArray(d.portfolio) ? d.portfolio : (d.portfolio.magic || d.portfolio.all || []);
       merke('portfolio', portfolio);
     }
     portfolioStatus = '';
@@ -249,7 +232,7 @@ function vormerken(k, buy, extra) {
   const alt = warte.find(w => schluessel(w) === schluessel(k));
   warte = warte.filter(w => w !== alt);
   warte.push({
-    game: k.game, sheet: k.sheet, row: k.row,
+    sheet: k.sheet, row: k.row,
     owned: k.owned, qty: kartenQty(k), trade: kartenTrade(k),
     check: { code: k.code, num: k.num, rh: k.rh },
     buy: buy || alt?.buy, extra: extra || alt?.extra,
@@ -326,7 +309,7 @@ function statistik(liste, p = 'st', kompakt = false) {
 
 function chips(liste, feld) {
   return `<div class="row" data-tabs="${feld}">` + liste.map(x =>
-    `<button class="chip${x === st[feld] ? ' on' : ''}" data-feld="${feld}" data-wert="${esc(x)}">${esc(x.replace(/^(Pokémon|Magic)\s+/, ''))}</button>`).join('') + '</div>';
+    `<button class="chip${x === st[feld] ? ' on' : ''}" data-feld="${feld}" data-wert="${esc(x)}">${esc(x.replace(/^Magic\s+/, ''))}</button>`).join('') + '</div>';
 }
 
 function aktiveFilterAnzahl() {
@@ -340,10 +323,7 @@ function aktiveFilterAnzahl() {
 
 function portfolioBox() {
   if (!cfg) return '';
-  const tabs = `<div class="row spannen" data-tabs="port-tab" style="margin:6px 0 8px">` +
-    [['all', 'Gesamt'], ['pokemon', 'Pokémon'], ['magic', 'Magic']].map(([w, n]) =>
-      `<button class="chip${w === portfolioTab ? ' on' : ''}" data-port-tab="${w}">${n}</button>`).join('') + '</div>';
-  const punkte = portfolio ? (portfolio[portfolioTab] || []) : null;
+  const punkte = Array.isArray(portfolio) ? portfolio : (portfolio?.magic || portfolio?.all || null);
   return renderKurve({
     titel: 'Wertentwicklung',
     punkte,
@@ -351,8 +331,7 @@ function portfolioBox() {
     spanne: portfolioSpanne,
     spanneAttr: 'port-spanne',
     tabsKey: 'port-spanne',
-    prefix: 'p-' + portfolioTab,
-    extraTabs: tabs,
+    prefix: 'p-magic',
     offlineText: 'Verlauf wird geladen … (oder offline)',
   });
 }
@@ -371,7 +350,7 @@ function ladeFehlendeSetNamen(liste) {
     const sel = $('#set');
     if (!sel || ansicht !== 'liste' || document.activeElement === sel) return;
     const aktuell = sel.value;
-    const imBlatt = karten.filter(k => k.game === st.spiel && (st.blatt === 'Alle' || k.sheet === st.blatt));
+    const imBlatt = karten.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
     const sets = sammleSets(imBlatt);
     sel.innerHTML = `<option value="Alle">Alle Sets (${sets.length})</option>` + sets.map(s =>
       `<option value="${esc(s.code)}"${s.code === aktuell ? ' selected' : ''}>${esc(setLabel(s))}</option>`).join('');
@@ -385,7 +364,7 @@ function render() {
     const exportName = lese('exportName') || '';
     main.innerHTML = ansicht === 'setup' ? `<div class="setup">
       <h2>Mit deiner Tabelle verbinden</h2>
-      <p class="klein">Öffne die Tabelle „Karten Sammlung“, Menü „Pokémon-App → Einrichten“ und scanne den QR-Code. Oder kopiere beide Werte hierher.</p>
+      <p class="klein">Öffne die Tabelle „Karten Sammlung“, Menü „Magic-App → Einrichten“ und scanne den QR-Code. Oder kopiere beide Werte hierher.</p>
       <label>Script-Adresse<textarea id="s-url" rows="3" autocomplete="off">${esc(vorschlag.url)}</textarea></label>
       <label>Schlüssel<input id="s-key" value="${esc(vorschlag.key)}" autocomplete="off"></label>
       <button class="haupt" id="verbinden">Verbinden</button>
@@ -404,16 +383,14 @@ function render() {
     return;
   }
 
-  if (ansicht === 'start' || !SPIELE[st.spiel]) {
-    ansicht = 'start';
+  if (ansicht === 'start') {
     merkeOrt('start');
-    $('h1').textContent = 'Sammlung';
+    $('h1').textContent = 'Magic-Sammlung';
     oben.innerHTML = '';
-    main.innerHTML = '<div class="setup start"><div class="spiele">' + Object.keys(SPIELE).map(g =>
-      `<button class="spiel" data-spiel="${g}"><span>${SPIELE[g]}</span></button>`).join('') + '</div>' +
-      '<h2>Gesamt</h2>' + statistik(karten, 'start-all') +
-      portfolioBox() +
-      Object.keys(SPIELE).map(g => `<h3>${SPIELE[g]}</h3>` + statistik(karten.filter(k => k.game === g), 'start-' + g)).join('') + '</div>';
+    main.innerHTML = '<div class="setup start">' +
+      '<button class="spiel" id="oeffne-liste"><span>Magic-Karten</span><small>Zur Sammlung ›</small></button>' +
+      '<h2>Übersicht</h2>' + statistik(karten, 'start') +
+      portfolioBox() + '</div>';
     gleiteTabs(main);
     zaehleZahlen(main);
     if (!portfolio && !portfolioStatus) ladePortfolio();
@@ -421,18 +398,17 @@ function render() {
   }
 
   merkeOrt('liste');
-  $('h1').innerHTML = `<button id="start" aria-label="Zurück zur Übersicht">‹ ${SPIELE[st.spiel]}</button>`;
-  const imSpiel = karten.filter(k => k.game === st.spiel);
-  const blaetter = ['Alle', ...new Set(imSpiel.map(k => k.sheet))];
+  $('h1').innerHTML = '<button id="start" aria-label="Zurück zur Übersicht">‹ Magic</button>';
+  const blaetter = ['Alle', ...new Set(karten.map(k => k.sheet))];
   if (!blaetter.includes(st.blatt)) st.blatt = 'Alle';
-  const imBlatt = imSpiel.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
+  const imBlatt = karten.filter(k => st.blatt === 'Alle' || k.sheet === st.blatt);
   const sets = sammleSets(imBlatt);
   if (st.set !== 'Alle' && !sets.some(s => s.code === st.set)) st.set = 'Alle';
   const imSet = imBlatt.filter(k => st.set === 'Alle' || String(k.code || '').trim() === st.set);
   const setOptionen = `<option value="Alle">Alle Sets (${sets.length})</option>` + sets.map(s =>
     `<option value="${esc(s.code)}"${s.code === st.set ? ' selected' : ''}>${esc(setLabel(s))}</option>`).join('');
   const anzFilter = aktiveFilterAnzahl();
-  const hatTausch = imSpiel.some(k => kartenTrade(k) > 0);
+  const hatTausch = karten.some(k => kartenTrade(k) > 0);
   const modi = hatTausch ? ['Alle', 'Fehlt', 'Habe ich', 'Tausch'] : ['Alle', 'Fehlt', 'Habe ich'];
   if (!modi.includes(st.modus)) st.modus = 'Alle';
 
@@ -470,12 +446,12 @@ function passtSuche(k, q) {
 function renderKarten(imSet) {
   const main = $('#inhalt'), statsEl = $('#stats');
   if (!imSet) {
-    imSet = karten.filter(k => k.game === st.spiel &&
+    imSet = karten.filter(k =>
       (st.blatt === 'Alle' || k.sheet === st.blatt) &&
       (st.set === 'Alle' || String(k.code || '').trim() === st.set));
   }
   const treffer = suchbegriff ? imSet.filter(k => passtSuche(k, suchbegriff)) : imSet;
-  if (statsEl) { statsEl.innerHTML = statistik(treffer, 'liste-' + st.spiel, !filterOffen); zaehleZahlen(statsEl); }
+  if (statsEl) { statsEl.innerHTML = statistik(treffer, 'liste', !filterOffen); zaehleZahlen(statsEl); }
   let zeigen = treffer.filter(k => {
     if (st.modus === 'Alle') return true;
     if (st.modus === 'Fehlt') return !k.owned;
@@ -497,7 +473,7 @@ function renderKarten(imSet) {
     const qty = kartenQty(k), tr = kartenTrade(k);
     return `<div class="c${k.owned ? '' : ' fehlt'}" data-i="${k.i}"><div class="pic">` +
       (k.img ? `<img loading="lazy" src="${esc(k.img)}" alt="${esc(k.name)}">` : `<div class="ph">${esc(k.name)}<br>${esc(k.code)} ${esc(k.num)}</div>`) +
-      (k.rh ? `<span class="rh">${k.game === 'magic' ? 'Foil' : 'RH'}</span>` : '') +
+      (k.rh ? '<span class="rh">Foil</span>' : '') +
       (qty > 1 ? `<span class="rh menge">×${qty}</span>` : '') +
       (tr > 0 ? `<span class="rh tausch">⇄${tr}</span>` : '') +
       (besonders(k) ? `<span class="rh sig">${besonders(k)}</span>` : '') +
@@ -530,13 +506,11 @@ function zeigeDetail(k, richtung) {
     b.classList.add(richtung > 0 ? 'von-rechts' : 'von-links');
   }
   if (k.id && !info[k.id]) {
-    const magic = k.game === 'magic', [set, nr] = k.id.split('/');
-    fetch(magic ? 'https://api.scryfall.com/cards/' + encodeURIComponent(set.trim().toLowerCase()) + '/' + encodeURIComponent((nr || '').trim())
-      : 'https://api.tcgdex.net/v2/de/cards/' + encodeURIComponent(k.id))
+    const [set, nr] = k.id.split('/');
+    fetch('https://api.scryfall.com/cards/' + encodeURIComponent(set.trim().toLowerCase()) + '/' + encodeURIComponent((nr || '').trim()))
       .then(r => r.json())
       .then(c => {
-        info[k.id] = magic ? { set: c.set_name, rarity: c.rarity, illustrator: c.artist, date: c.released_at }
-          : { set: c.set?.name, rarity: c.rarity, illustrator: c.illustrator, cm: c.pricing?.cardmarket };
+        info[k.id] = { set: c.set_name, rarity: c.rarity, illustrator: c.artist, date: c.released_at };
         if (offen === k) zeichneDetail();
       })
       .catch(() => {});
@@ -581,8 +555,8 @@ function kaufBox(k) {
     `<label>Kaufpreis (€)<input id="kpreis" inputmode="decimal" placeholder="z. B. 12,50" value="${hatKauf(k) ? esc(k.buyPrice.toFixed(2).replace('.', ',')) : ''}"></label></div>` +
     `<button class="zweit" id="kspeichern">Kauf speichern</button>` +
     (k.buyPrice === UNBEKANNT ? '' : '<button class="zweit" id="kunbekannt">Habe ich, Preis unbekannt</button>') +
-    (k.game === 'magic' ? '<div class="ktitel">Besonderheit</div><div class="row zustand">' + [['signed', 'Signiert'], ['altered', 'Gealtert']].map(([f, n]) =>
-      `<button class="chip${k[f] ? ' on' : ''}" data-merkmal="${f}" aria-pressed="${!!k[f]}">${n}</button>`).join('') + '</div>' : '') + '</div>';
+    '<div class="ktitel">Besonderheit</div><div class="row zustand">' + [['signed', 'Signiert'], ['altered', 'Gealtert']].map(([f, n]) =>
+      `<button class="chip${k[f] ? ' on' : ''}" data-merkmal="${f}" aria-pressed="${!!k[f]}">${n}</button>`).join('') + '</div></div>';
 }
 
 function zeichneDetail() {
@@ -591,7 +565,7 @@ function zeichneDetail() {
     ['Set', [i.set, k.code].filter(Boolean).join(' · ')],
     ['Nummer', k.num],
     ['Erschienen', deDatum(k.date || i.date)],
-    [varName(k), k.rh ? 'Ja' : 'Nein'],
+    ['Foil', k.rh ? 'Ja' : 'Nein'],
     ['Seltenheit', i.rarity],
     ['Illustration', i.illustrator],
     ['Preis (Trend)', k.price ? eur(k.price) : ''],
@@ -617,7 +591,7 @@ function zeichneDetail() {
   $('#dbody').innerHTML =
     `<div class="bigwrap${k.rh ? ' holo' : ''}${neuBesitz ? ' neu-besitz' : ''}">` +
     (k.img ? `<img class="big" src="${esc(k.img)}" alt="${esc(k.name)}">` : '<div class="big bigph">Kein Bild</div>') +
-    (k.rh ? `<span class="variante rh-gross">${varName(k)}</span>`
+    (k.rh ? '<span class="variante rh-gross">Foil</span>'
       : hatRhVariante(k) ? '<span class="variante normal-gross">Normal</span>' : '') +
     (k.owned ? `<span class="ecke" aria-hidden="true"><b>${kartenQty(k) > 1 ? kartenQty(k) + '× Besitz' : 'Im Besitz'}</b></span>` : '') +
     '</div>' +
@@ -680,15 +654,12 @@ document.addEventListener('click', async e => {
     return wechselDesign(t.dataset.design, t, () => { leiste(); render(); });
   }
   if (t.dataset.spanne) { merkeTab(t); spanne = t.dataset.spanne; return zeichneDetail(); }
-  if (t.dataset.portTab) { merkeTab(t); portfolioTab = t.dataset.portTab; return render(); }
   if (t.dataset.portSpanne) { merkeTab(t); portfolioSpanne = t.dataset.portSpanne; return render(); }
-  if (t.dataset.spiel) { suchbegriff = ''; filterOffen = false; waehleSpiel(t.dataset.spiel); ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render(); }
   if (t.dataset.feld) { merkeTab(t); st[t.dataset.feld] = t.dataset.wert; merkeAnsicht(); return render(); }
   if (t.dataset.spalten) { merkeTab(t); st.spalten = +t.dataset.spalten; merkeAnsicht(); return render(); }
   if (t.dataset.besitz !== undefined) { merkeTab(t); return schalteBesitz(t.dataset.besitz === '1', t); }
   if (t.dataset.menge) return aendereMenge(t.dataset.menge, +t.dataset.delta);
   if (t.dataset.scan) return zeigeKarte(t.dataset.scan);
-  if (t.dataset.scanspiel) { merkeTab(t); return wechselScanSpiel(t.dataset.scanspiel === 'magic'); }
   if (t.dataset.meine !== undefined) { const m = k(t.dataset.meine); if (m) { blaettern = [m]; return zeigeDetail(m); } return; }
   if (t.dataset.merkmal) { const m = offen; m[t.dataset.merkmal] = !m[t.dataset.merkmal]; return vormerken(m, null, { signed: !!m.signed, altered: !!m.altered }); }
   if (t.dataset.neu && scan?.neu) { merkeNeu(); scan.neu[t.dataset.neu] = !scan.neu[t.dataset.neu]; return zeichneScan(); }
@@ -712,6 +683,7 @@ document.addEventListener('click', async e => {
   if (t.classList.contains('c')) return zeigeDetail(k(t.dataset.i));
 
   switch (t.id) {
+    case 'oeffne-liste': suchbegriff = ''; filterOffen = false; ansicht = 'liste'; history.pushState({ liste: 1 }, ''); window.scrollTo(0, 0); return render();
     case 'filter-toggle': filterOffen = !filterOffen; return render();
     case 'offene-export': return oeffneExport();
     case 'exp-speichern': return speichereExport();
@@ -735,7 +707,7 @@ document.addEventListener('click', async e => {
     case 'zurueck': return history.back();
     case 'einst': if (cfg) { ansicht = 'einst'; render(); } return;
     case 'bilder-laden': return bilderVorladen(true);
-    case 'abbrechen': ansicht = SPIELE[st.spiel] && ansicht !== 'setup' ? 'liste' : 'start'; meldung(''); return render();
+    case 'abbrechen': ansicht = ansicht !== 'setup' ? 'liste' : 'start'; meldung(''); return render();
     case 'neu-verbinden': vorschlag.url = cfg.url; vorschlag.key = ''; ansicht = 'setup'; return render();
     case 'trennen':
       if (warte.length) return alert('Erst warten, bis alle Änderungen gespeichert sind.');

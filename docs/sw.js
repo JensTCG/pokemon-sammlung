@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien und Kartenbilder offline verfügbar machen.
 // App-Dateien: erst Netz (damit Updates sofort ankommen), nach 4 s oder offline aus dem Cache.
 // Kartenbilder: einmal geladen, dann aus dem Cache (mit Obergrenze und automatischer Bereinigung).
-const CACHE = 'sammlung-v51';
+const CACHE = 'sammlung-v52';
 const BILDER = 'sammlung-bilder'; // bleibt über App-Versionen hinweg erhalten
 const MAX_BILDER = 1500;
 const DATEIEN = [
@@ -9,7 +9,7 @@ const DATEIEN = [
   'js/app.js', 'js/utils.js', 'js/api.js', 'js/anim.js', 'js/chart.js', 'js/scanner.js', 'js/export.js',
   'schrift/SpaceGrotesk.ttf', 'schrift/SpaceMono-Regular.ttf', 'schrift/SpaceMono-Bold.ttf',
 ];
-const BILD_HOSTS = ['assets.tcgdex.net', 'drive.google.com', 'lh3.googleusercontent.com', 'cards.scryfall.io', 'assets.pokemon.com'];
+const BILD_HOSTS = ['drive.google.com', 'lh3.googleusercontent.com', 'cards.scryfall.io'];
 
 self.addEventListener('install', e => {
   // reload: frisch vom Server holen, nicht eine ältere Kopie aus dem Browser-Speicher.
@@ -56,7 +56,7 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Nur eigene Dateien; Anfragen an Google-Script/TCGdex-/Scryfall-API laufen normal.
+  // Nur eigene Dateien; Anfragen an Google-Script und Scryfall-API laufen normal.
   if (url.origin !== location.origin) return;
   // no-cache: beim Server nachfragen statt bis zu 10 Min. alte Browser-Kopie zu nehmen, damit Updates sofort ankommen.
   const netz = fetch(e.request.url, { cache: 'no-cache' }).then(r => {

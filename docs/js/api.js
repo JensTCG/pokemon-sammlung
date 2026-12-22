@@ -1,7 +1,7 @@
 'use strict';
 import { lese, merke, setSchluessel } from './utils.js';
 
-export const info = {};                      // Zusatzinfos von TCGdex/Scryfall je Karte
+export const info = {};                      // Zusatzinfos von Scryfall je Karte
 export const setNamen = lese('setNamen') || {}; // Cache für volle Set-Namen
 export const setGeprueft = new Set();        // verhindert doppelte Anfragen je Set in dieser Sitzung
 export const bildCache = {};                 // Cache für CORS-geladene Kartenbilder (Export)
@@ -19,9 +19,6 @@ export async function holeJson(url, opt = {}) {
   }
   try { return await r.json(); } catch { throw new Error('Diese Script-Adresse liefert keine Daten – bitte Adresse prüfen'); }
 }
-
-export const tcg = pfad => fetch('https://api.tcgdex.net/v2/' + pfad, { signal: AbortSignal.timeout(15000) })
-  .then(r => r.ok ? r.json() : null).catch(() => null);
 
 export const scry = pfad => fetch('https://api.scryfall.com/' + pfad, { signal: AbortSignal.timeout(15000), headers: { Accept: 'application/json' } })
   .then(r => r.ok ? r.json() : null).catch(() => null);
@@ -53,10 +50,10 @@ export async function ladeSetName(k) {
   const key = setSchluessel(k);
   if (!key) return '';
   if (setNamen[key]) return setNamen[key];
-  const [spiel, sid] = key.split(':');
+  const [, sid] = key.split(':');
   if (!sid) return '';
   try {
-    const res = spiel === 'magic' ? await scry('sets/' + encodeURIComponent(sid)) : await tcg('de/sets/' + encodeURIComponent(sid));
+    const res = await scry('sets/' + encodeURIComponent(sid));
     if (res?.name) { setNamen[key] = res.name; merke('setNamen', setNamen); }
   } catch {}
   return setNamen[key] || '';

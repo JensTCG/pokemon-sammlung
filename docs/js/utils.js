@@ -17,7 +17,6 @@ export function debounce(fn, ms = 150) {
 }
 
 export const UNBEKANNT = 'unbekannt';
-export const SPIELE = { magic: 'Magic', pokemon: 'Pokémon' };
 export const ZUSTAENDE = [[2, 'NM', 'Near Mint'], [3, 'EX', 'Excellent'], [4, 'GD', 'Good'], [5, 'LP', 'Light Played'], [6, 'PL', 'Played'], [7, 'PO', 'Poor']];
 export const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
 
@@ -35,22 +34,19 @@ export const gewinn = k => hatKauf(k) && k.price > 0 ? k.price - k.buyPrice : nu
 export const plusMinus = (d, extra = '') => `<span class="${d < 0 ? 'minus' : 'plus'}">${d < 0 ? '−' : '+'}${eur(Math.abs(d))}${extra}</span>`;
 
 export const besonders = k => [k.signed && 'Signiert', k.altered && 'Gealtert'].filter(Boolean).join(' · ');
-export const varName = k => k.game === 'magic' ? 'Foil' : 'Reverse Holo';
-export const kartenBild = (c, g = 'low') => c.bild || (c.image ? c.image + '/' + g + '.webp' : '');
+export const kartenBild = c => c.bild || '';
 
 export function setSchluessel(k) {
   if (!k?.id) return '';
-  return k.game === 'magic' ? 'magic:' + (k.id.split('/')[0] || '').trim().toLowerCase()
-    : 'pokemon:' + k.id.replace(/-[^-]+$/, '');
+  return 'magic:' + (k.id.split('/')[0] || '').trim().toLowerCase();
 }
 
-// Cardmarket-Link mit Filtern: Verkäufer aus Deutschland (7), Sprache, Mindestzustand
-export const cmStandard = k => k.game === 'magic' ? 2 : 3;
-export function cmLink(k, z = cmStandard(k)) {
-  const u = String(k.link || ''), magic = k.game === 'magic';
-  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/' + (magic ? 'Magic' : 'Pokemon') + '/Products/Search?searchString=' + encodeURIComponent(k.name);
-  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=' + (magic ? 1 : 3) + '&minCondition=' + z +
-    (magic && k.rh ? '&isFoil=Y' : '') + (k.signed ? '&isSigned=Y' : '') + (k.altered ? '&isAltered=Y' : '');
+// Cardmarket-Link mit Filtern: Verkäufer aus Deutschland (7), Englisch (1), Mindestzustand
+export function cmLink(k, z = 2) {
+  const u = String(k.link || '');
+  if (!u.startsWith('https://www.cardmarket.com/')) return 'https://www.cardmarket.com/de/Magic/Products/Search?searchString=' + encodeURIComponent(k.name);
+  return u + (u.includes('?') ? '&' : '?') + 'sellerCountry=7&language=1&minCondition=' + z +
+    (k.rh ? '&isFoil=Y' : '') + (k.signed ? '&isSigned=Y' : '') + (k.altered ? '&isAltered=Y' : '');
 }
-export const cmInfo = (k, z = cmStandard(k)) => ['Deutschland', k.game === 'magic' ? 'Englisch' : 'Deutsch', 'ab ' + ZUSTAENDE.find(x => x[0] === z)[2],
-  k.game === 'magic' && k.rh && 'Foil', k.signed && 'Signiert', k.altered && 'Gealtert'].filter(Boolean).join(' · ');
+export const cmInfo = (k, z = 2) => ['Deutschland', 'Englisch', 'ab ' + ZUSTAENDE.find(x => x[0] === z)[2],
+  k.rh && 'Foil', k.signed && 'Signiert', k.altered && 'Gealtert'].filter(Boolean).join(' · ');
