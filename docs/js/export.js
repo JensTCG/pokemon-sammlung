@@ -41,7 +41,7 @@ function standardUntertitel(tausch) {
 
 function aktuellesDesign() {
   const d = lese('design') || 'system';
-  return d === 'dark' || (d === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dunkel' : 'hell';
+  return d === 'dark' || d === 'special' || (d === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dunkel' : 'hell';
 }
 
 function standardTitel(bereich, tausch) {

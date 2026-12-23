@@ -1,13 +1,13 @@
 // Service Worker: App-Dateien und Kartenbilder offline verfügbar machen.
 // App-Dateien: erst Netz (damit Updates sofort ankommen), nach 4 s oder offline aus dem Cache.
 // Kartenbilder: einmal geladen, dann aus dem Cache (mit Obergrenze und automatischer Bereinigung).
-const CACHE = 'sammlung-v52';
+const CACHE = 'sammlung-v53';
 const BILDER = 'sammlung-bilder'; // bleibt über App-Versionen hinweg erhalten
 const MAX_BILDER = 1500;
 const DATEIEN = [
   './', 'index.html', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/utils.js', 'js/api.js', 'js/anim.js', 'js/chart.js', 'js/scanner.js', 'js/export.js',
-  'schrift/SpaceGrotesk.ttf', 'schrift/SpaceMono-Regular.ttf', 'schrift/SpaceMono-Bold.ttf',
+  'schrift/SpaceGrotesk.ttf', 'schrift/SpaceMono-Regular.ttf', 'schrift/SpaceMono-Bold.ttf', 'schrift/ArchivoBlack-Regular.ttf',
 ];
 const BILD_HOSTS = ['drive.google.com', 'lh3.googleusercontent.com', 'cards.scryfall.io'];
 

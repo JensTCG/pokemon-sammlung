@@ -372,7 +372,7 @@ function render() {
       : `<div class="setup"><h2>Einstellungen</h2>
       <p class="klein">Verbunden mit deiner Tabelle. ${karten.length} Karten geladen.</p>
       <p class="klein">Aussehen</p>
-      <div class="row" data-tabs="design">${[['system', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([w, n]) =>
+      <div class="row" data-tabs="design">${[['system', 'System'], ['light', 'Hell'], ['dark', 'Dunkel'], ['special', 'Special']].map(([w, n]) =>
         `<button class="chip${(lese('design') || 'system') === w ? ' on' : ''}" data-design="${w}">${n}</button>`).join('')}</div>
       <label>Dein Name (für Such- &amp; Tauschlisten-Export)<input id="einst-name" value="${esc(exportName)}" placeholder="z. B. Jens (leer = ohne Name)" autocomplete="off"></label>
       <button class="zweit" id="bilder-laden">Alle Kartenbilder für Offline laden</button>
